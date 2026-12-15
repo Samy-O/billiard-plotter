@@ -42,7 +42,7 @@ worker.onmessage = ({data: r}) => {
 };
 worker.onerror = e => { busy = false; $('busy').hidden = true; notice('The computation failed to start: ' + (e.message || 'is the page served over http?')); };
 
-const webOptions = () => ({map: state.map, iterations: state.iterations, reach: state.reach, lambda: lambda(), pens: state.pens, split: state.split});
+const webOptions = () => ({map: state.map, iterations: state.iterations, reach: state.reach, lambda: lambda(), pens: state.pens, split: state.split, fill: state.fill ? state.fillDensity : 0});
 
 /* A quick, shorter run while something is being dragged; the full one when it rests. */
 let restTimer = 0;
@@ -168,7 +168,7 @@ function drawView() {
   drawScene(ctx, screen, state.width, .25);
   ctx.lineWidth = 1.5; ctx.fillStyle = state.bgColor;
   ctx.strokeStyle = state.colors[0];
-  for (const p of state.verts) { const [x, y] = onScreen(screen, [p[0], p[1], 1]); ctx.beginPath(); ctx.arc(x, y, 5, 0, 7); ctx.fill(); ctx.stroke(); }
+  if (state.handles) for (const p of state.verts) { const [x, y] = onScreen(screen, [p[0], p[1], 1]); ctx.beginPath(); ctx.arc(x, y, 5, 0, 7); ctx.fill(); ctx.stroke(); }
   if (state.orbit && !(proj() === 'ortho' && state.start[2] < 0)) { const [x, y] = onScreen(screen, state.start); ctx.strokeStyle = state.orbitColor; ctx.beginPath(); ctx.arc(x, y, 7, 0, 7); ctx.fill(); ctx.stroke(); ctx.beginPath(); ctx.arc(x, y, 1.5, 0, 7); ctx.stroke(); }
 }
 
@@ -243,6 +243,7 @@ function wireCanvas(cv) {
     if (state.mode !== 'view' || !screen) return null;
     const near = V => { const q = onScreen(screen, V); return Math.hypot(q[0] - x, q[1] - y) < 14; };
     if (state.orbit && near(state.start) && !(proj() === 'ortho' && state.start[2] < 0)) return 'start';
+    if (!state.handles) return null;
     const i = state.verts.findIndex(p => near([p[0], p[1], 1]));
     return i < 0 ? null : i;
   };
@@ -328,6 +329,9 @@ function buildControls() {
   $('webCtl').append($('splitRow'));
   ctl.table = addCheck($('webCtl'), {id: 'table', label: 'Draw the table', checked: state.table, onChange: v => { state.table = v; redraw(); if (state.mode === 'plot') requestPlot(); }});
 
+  addCheck($('webCtl'), {id: 'fill', label: 'Fill the table', tip: 'Mirrors the web into the table: the lines go on inside, and what is far away gathers at the centre.', checked: state.fill, onChange: v => { state.fill = v; ctl.fillDensity.row.hidden = !v; if (!drifting()) compute(); }});
+  slider('fillDensity', 'webCtl', {label: 'Density inside', min: .02, max: 1, step: .01, fmt: v => Math.round(v * 100) + ' %', tip: 'How much of the mirrored web to draw, by line length. The shortest lines go first, so the centre clears and the main curves stay.', onInput: v => { state.fillDensity = v; if (!drifting()) compute(); }});
+  ctl.fillDensity.row.hidden = !state.fill;
   ctl.drift = addCheck($('driftHead'), {id: 'drift', label: 'Let the table drift', tip: 'The corners sway slowly back and forth, each at its own pace, and the web follows. The eye button hides the controls.', checked: state.drift, onChange: setDrift});
   slider('driftAmount', 'driftCtl', {label: 'Amount', min: .01, max: 1, step: .01, fmt: v => Math.round(v * 100) + ' %', tip: 'How far the corners move from their places. The table always stays convex.', onInput: v => { state.driftAmount = v; }});
   slider('driftSpeed', 'driftCtl', {label: 'Speed', min: .1, max: 5, step: .05, log: true, fmt: v => v.toFixed(2) + 'x', tip: 'At 1x a corner takes 14 to 30 seconds to sway back and forth.', onInput: v => { state.driftSpeed = v; }});
@@ -339,6 +343,7 @@ function buildControls() {
 
   ctl.zoom = addSlider($('viewCtl'), {id: 'zoom', label: 'Zoom', min: .2, max: 400, log: true, value: 1, fmt: v => v.toFixed(v < 10 ? 2 : 0) + 'x', tip: 'Scroll or pinch on the drawing to zoom there; drag to move. The page shows the same view.', onInput: v => { state.view.span = HOME[proj()] / v; redraw(); if (state.mode === 'plot') requestPlot(250); }});
   slider('width', 'viewCtl', {label: 'Line width on screen', min: .3, max: 4, step: .1, unit: ' px', onInput: v => { state.width = v; redraw(); }});
+  ctl.handles = addCheck($('viewCtl'), {id: 'handles', label: 'Corner circles', tip: 'The circles to drag the corners of the table by. Without them the corners are locked. They are never part of the plot.', checked: state.handles, onChange: v => { state.handles = v; redraw(); }});
 
   for (const k of ['orient', 'frame']) onSelect(k, v => { state[k] = v; requestPlot(); });
   onSelect('paper', v => { state.paper = v; requestPlot(); });
@@ -416,7 +421,7 @@ function svg() {
   return buildSvg({W: p.W, H: p.H, layers: plotted.layers.map((l, i) => ({id: 'layer' + (i + 1), label: `${i + 1} ${l.name}`, color: l.color, pen: state.pen, paths: l.paths.map(xy => ({xy, n: xy.length / 2}))})),
     paper: state.bgSvg ? {bgColor: state.bgColor, lineColor: state.colors[0], pen: state.pen} : null});
 }
-const fileName = () => `billiard-${state.geometry}-${state.map}-${state.shape === 'regular' ? 'n' + state.n : state.shape}${state.drift ? '-drift' : ''}-k${state.iterations}-${state.paper}.svg`;
+const fileName = () => `billiard-${state.geometry}-${state.map}-${state.shape === 'regular' ? 'n' + state.n : state.shape}${state.fill ? '-filled' : ''}${state.drift ? '-drift' : ''}-k${state.iterations}-${state.paper}.svg`;
 let statusTimer = 0;
 function say(msg) { $('status').textContent = msg; clearTimeout(statusTimer); statusTimer = setTimeout(() => { $('status').textContent = ''; }, 4000); }
 $('download').addEventListener('click', () => {
@@ -446,7 +451,7 @@ function setMode(m) {
   secs.forEach(s => { s.hidden = !LAYOUT[m].includes(s.dataset.sec); s.classList.remove('last'); });
   LAYOUT[m].forEach(id => box.append(secs.find(s => s.dataset.sec === id)));
   box.querySelector('[data-sec="tools"]').classList.add('last');
-  ctl.width.row.hidden = m !== 'view';
+  ctl.width.row.hidden = ctl.handles.row.hidden = m !== 'view';
   if (m === 'plot') { requestPlot(); if (state.drift) compute(); } else if (state.drift) compute(); else redraw();
 }
 document.querySelectorAll('.modes button').forEach(b => b.addEventListener('click', () => setMode(b.dataset.mode)));

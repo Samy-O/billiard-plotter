@@ -7,6 +7,8 @@ A browser tool for exploring the fractal webs (singularities) of outer billiards
 - **View mode:** pan and zoom into the web, drag the corners of the table, follow the orbit of a point, or turn on the psychedelic mode, where the corners sway slowly and the web follows.
 - **Plot mode:** frames the same view on an A5, A4 or A3 page and exports it as an SVG in millimetres, one layer per pen, with an optional single-stroke label and a time estimate.
 
+The table itself is empty by nature. *Fill the table* mirrors the web into it, so the lines go on inside and converge on its centre; *Density inside* thins them out.
+
 It covers flat, hyperbolic (Poincaré and Klein disk) and spherical (stereographic, globe) geometry, and the area and length maps (length in flat geometry only).
 
 Heavily inspired by [Billiards](https://lael.dev/billiards), the work of Lael Edwards-Costa. The code here was written separately.
@@ -28,6 +30,7 @@ python3 scripts/serve.py 8001     # then open http://localhost:8001
 | `js/geometry.js` | the three geometries in one formula, table outlines, tilings, projections |
 | `js/engine.js` | the two maps, orbits, the web, and merging its pieces into long lines |
 | `js/drift.js` | psychedelic mode: how the corners sway |
+| `js/fill.js` | the mirror image of the web inside the table |
 | `js/plot.js` | projection to polylines, clipping, skipping lines under ink, stroke order |
 | `js/worker.js` | runs the web and the stroke order in a Web Worker |
 | `js/state.js` | settings, the examples, which sections each mode shows |
