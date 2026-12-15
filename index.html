@@ -1,0 +1,160 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Billiard Plotter</title>
+<meta name="description" content="Explore the fractal webs of outer billiards, in flat, hyperbolic and spherical geometry, and export them as SVG drawings for a pen plotter.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="css/app.css">
+<script type="module" src="js/main.js"></script>
+</head>
+<body>
+<main class="app" data-mode="view">
+  <aside class="panel" aria-label="Controls">
+    <div class="titleRow">
+      <h1 class="title">Billiard Plotter</h1>
+      <div class="titleIcons">
+        <i class="busy" id="busy" role="status" aria-label="Computing" title="Computing" hidden></i>
+        <button class="aboutBtn" id="aboutBtn" type="button" aria-haspopup="dialog" aria-controls="about" aria-label="About" title="About">
+          <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><circle cx="12" cy="12" r="9.25"/><path d="M12 11v6"/><circle class="dot" cx="12" cy="7.6" r=".6"/></svg>
+        </button>
+        <a class="repoLink" href="https://github.com/Samy-O/billiard-plotter" target="_blank" rel="noopener noreferrer" aria-label="Source code on GitHub (opens in a new tab)" title="Source code on GitHub">
+          <svg viewBox="0 0 16 16" aria-hidden="true" focusable="false"><path d="M8 0c4.42 0 8 3.58 8 8a8.013 8.013 0 0 1-5.45 7.59c-.4.08-.55-.17-.55-.38 0-.27.01-1.13.01-2.2 0-.75-.25-1.23-.54-1.48 1.78-.2 3.65-.88 3.65-3.95 0-.88-.31-1.59-.82-2.15.08-.2.36-1.02-.08-2.12 0 0-.67-.22-2.2.82-.64-.18-1.32-.27-2-.27-.68 0-1.36.09-2 .27-1.53-1.03-2.2-.82-2.2-.82-.44 1.1-.16 1.92-.08 2.12-.51.56-.82 1.28-.82 2.15 0 3.06 1.86 3.75 3.64 3.95-.23.2-.44.55-.51 1.07-.46.21-1.61.55-2.33-.66-.15-.24-.6-.83-1.23-.82-.67.01-.27.38.01.53.34.19.73.9.82 1.13.16.45.68 1.31 2.69.94 0 .67.01 1.3.01 1.49 0 .21-.15.45-.55.38A7.995 7.995 0 0 1 0 8c0-4.42 3.58-8 8-8Z"/></svg>
+        </a>
+      </div>
+    </div>
+    <div class="modes" role="group" aria-label="Mode">
+      <button type="button" data-mode="view" aria-pressed="true">View</button>
+      <button type="button" data-mode="plot" aria-pressed="false">Plot</button>
+    </div>
+    <!-- Which sections each mode shows, and in what order, is the LAYOUT table in js/state.js. -->
+    <div id="sections">
+    <section data-sec="table">
+      <h2>Table</h2>
+      <div class="row field"><label for="example">Example</label><select id="example"></select></div>
+      <div class="row field"><label for="geometry">Geometry</label><select id="geometry"></select></div>
+      <div class="row field" id="mapRow"><label for="map">Map</label><select id="map"></select></div>
+      <div class="row field"><label for="shape">Shape</label><select id="shape"></select></div>
+      <div id="tableCtl"></div>
+      <div class="row field" id="tilingRow" hidden><label for="tiling">Fit to a tiling</label><select id="tiling"></select></div>
+    </section>
+    <section data-sec="web">
+      <h2>Web</h2>
+      <div id="webCtl"></div>
+      <div class="row field" id="splitRow" hidden><label for="split">Share lines by</label><select id="split"></select></div>
+    </section>
+    <section data-sec="drift">
+      <h2>Psychedelic mode</h2>
+      <div id="driftHead"></div>
+      <div id="driftOpts" hidden><div id="driftCtl"></div><p class="hint" id="driftInfo"></p></div>
+    </section>
+    <section data-sec="orbit">
+      <h2>Orbit</h2>
+      <div id="orbitHead"></div>
+      <div id="orbitOpts" hidden><div id="orbitCtl"></div><p class="hint" id="orbitInfo" role="status"></p></div>
+    </section>
+    <section data-sec="color">
+      <h2>Colour</h2>
+      <div class="two">
+        <div class="field"><label for="color0">Pen 1</label><input type="color" id="color0"></div>
+        <div class="field"><label for="bgColor">Background</label><input type="color" id="bgColor"></div>
+        <div class="field" id="color1Field"><label for="color1">Pen 2</label><input type="color" id="color1"></div>
+        <div class="field" id="color2Field"><label for="color2">Pen 3</label><input type="color" id="color2"></div>
+        <div class="field" id="orbitColorField"><label for="orbitColor">Orbit</label><input type="color" id="orbitColor"></div>
+      </div>
+    </section>
+    <section data-sec="view">
+      <h2>View</h2>
+      <div class="row field" id="projectionRow"><label for="projection">Projection</label><select id="projection"></select></div>
+      <div id="viewCtl"></div>
+    </section>
+    <section data-sec="paper">
+      <h2>Page</h2>
+      <div class="two row">
+        <div class="field"><label for="paper">Paper</label><select id="paper"></select></div>
+        <div class="field"><label for="orient">Orientation</label><select id="orient"><option value="portrait">Portrait</option><option value="landscape">Landscape</option></select></div>
+      </div>
+      <div class="row field"><label for="frame">Frame</label><select id="frame"><option value="page">Whole page</option><option value="square">Square</option><option value="circle">Circle</option></select></div>
+      <div id="pageCtl"></div>
+    </section>
+    <section data-sec="label">
+      <h2>Label</h2>
+      <label class="check" for="labelOn"><input type="checkbox" id="labelOn">Write the table and the settings</label>
+      <div id="labelOpts" hidden>
+        <div class="two row">
+          <div class="field"><label for="labelFont">Font</label><select id="labelFont"><option value="plain">Plain</option><option value="block">Block</option><option value="hand">Hand</option></select></div>
+          <div class="field"><label for="labelPos">Position</label><select id="labelPos">
+            <option value="bottom-left">Bottom left</option><option value="bottom-center">Bottom center</option><option value="bottom-right">Bottom right</option>
+            <option value="top-left">Top left</option><option value="top-center">Top center</option><option value="top-right">Top right</option></select></div>
+        </div>
+        <div id="labelCtl"></div>
+      </div>
+    </section>
+    <section data-sec="pen">
+      <h2>Pen and output</h2>
+      <div id="penCtl"></div>
+      <label class="check" for="bgSvg"><input type="checkbox" id="bgSvg">Include background and paper outline in the SVG</label>
+      <p class="hint">Used only for the time estimate:</p>
+      <div class="field row"><label for="speed">Drawing speed (mm/s)</label><input type="number" id="speed" min="1" max="500" step="1"></div>
+      <div class="two">
+        <div class="field"><label for="speedUp">Pen-up speed (mm/s)</label><input type="number" id="speedUp" min="1" max="1000" step="1"></div>
+        <div class="field"><label for="lift">Lift per stroke (s)</label><input type="number" id="lift" min="0" max="5" step="0.05"></div>
+      </div>
+    </section>
+    <section data-sec="tools">
+      <div class="btnrow">
+        <button type="button" id="shuffle">Shuffle</button>
+        <button type="button" id="reset">Reset</button>
+      </div>
+    </section>
+    </div>
+  </aside>
+
+  <section class="stage" aria-label="Drawing">
+    <div class="webView" id="webView">
+      <canvas id="cvView" tabindex="0" role="img" aria-label="The web of the billiard around its table. Drag or use the arrow keys to move, scroll or use plus and minus to zoom, 0 to reset the view. Drag a corner of the table to reshape it."></canvas>
+      <div class="notice" role="status" hidden></div>
+      <button class="uiToggle" id="uiToggle" type="button" aria-pressed="false" aria-label="Hide controls" title="Hide controls">
+        <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 12s3.6-6.5 10-6.5S22 12 22 12s-3.6 6.5-10 6.5S2 12 2 12z"/><circle cx="12" cy="12" r="3"/><path class="slash" d="M4 20L20 4"/></svg>
+      </button>
+    </div>
+    <div class="plotView" id="plotView" hidden>
+      <div class="bench" id="bench"><canvas id="cvPlot" tabindex="0" role="img" aria-label="Preview of the page. Drag to move the drawing, scroll to zoom."></canvas></div>
+      <div class="notice" role="status" hidden></div>
+      <div class="stats" id="stats"></div>
+      <div class="actions">
+        <button type="button" class="primary" id="download" disabled>Download SVG</button>
+        <button type="button" id="copy" disabled>Copy SVG</button>
+        <span class="status" id="status" role="status" aria-live="polite"></span>
+      </div>
+    </div>
+  </section>
+</main>
+
+<!-- About: the text comes from description.md (see js/about.js); the controls list is here. -->
+<dialog class="about" id="about" aria-labelledby="aboutTitle">
+  <article class="aboutBody">
+    <button class="aboutClose" id="aboutClose" type="button" aria-label="Close" title="Close (Esc)">
+      <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M6 6l12 12M18 6L6 18"/></svg>
+    </button>
+    <h2 id="aboutTitle">About</h2>
+    <div class="aboutText">
+      <div class="aboutDesc" id="aboutDesc" aria-busy="true"></div>
+      <h3 id="controlsTitle">Controls</h3>
+      <dl class="aboutKeys" aria-labelledby="controlsTitle">
+        <dt>Drag</dt><dd>Move the drawing</dd>
+        <dt>Scroll, or pinch</dt><dd>Zoom at the pointer</dd>
+        <dt>Double-click</dt><dd>Reset the view</dd>
+        <dt>Drag a corner</dt><dd>Reshape the table (View mode)</dd>
+        <dt><kbd>Shift</kbd> + click</dt><dd>Follow the orbit of that point (View mode)</dd>
+        <dt><kbd>←</kbd> <kbd>→</kbd> <kbd>↑</kbd> <kbd>↓</kbd></dt><dd>Move (with <kbd>Shift</kbd>: bigger steps)</dd>
+        <dt><kbd>+</kbd> <kbd>−</kbd> <kbd>0</kbd></dt><dd>Zoom, reset the view</dd>
+      </dl>
+    </div>
+  </article>
+</dialog>
+</body>
+</html>

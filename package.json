@@ -1,0 +1,14 @@
+{
+  "name": "billiard-plotter",
+  "version": "1.0.0",
+  "private": true,
+  "license": "MIT",
+  "description": "A browser tool for exploring the fractal webs of outer billiards and turning them into pen-plotter drawings.",
+  "type": "module",
+  "scripts": {
+    "serve": "python3 scripts/serve.py 8001",
+    "check": "node scripts/check-syntax.js",
+    "test:unit": "node --test \"tests/unit/*.test.js\"",
+    "test": "npm run check && npm run test:unit"
+  }
+}

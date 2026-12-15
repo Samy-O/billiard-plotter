@@ -1,0 +1,50 @@
+# Billiard Plotter
+
+A browser tool for exploring the fractal webs (singularities) of outer billiards, and turning them into pen plotter drawings. It is the 2D sibling of [Attractor Plotter-Gazer](https://github.com/Samy-O/attractor-plotter-gazer).
+
+**Try it: https://samy-o.github.io/billiard-plotter/**
+
+- **View mode:** pan and zoom into the web, drag the corners of the table, follow the orbit of a point, or turn on the psychedelic mode, where the corners sway slowly and the web follows.
+- **Plot mode:** frames the same view on an A5, A4 or A3 page and exports it as an SVG in millimetres, one layer per pen, with an optional single-stroke label and a time estimate.
+
+It covers flat, hyperbolic (Poincaré and Klein disk) and spherical (stereographic, globe) geometry, and the area and length maps (length in flat geometry only).
+
+Heavily inspired by [Billiards](https://lael.dev/billiards), the work of Lael Edwards-Costa. The code here was written separately.
+
+![View mode: the web of a hyperbolic pentagon in the Poincaré disk, pale orange curves on a dark background, with the controls on the left.](docs/images/view.png)
+
+## Run it
+
+Plain HTML, CSS and JavaScript modules, with no dependencies and no build step. It must be served, not opened as a file:
+
+```sh
+python3 scripts/serve.py 8001     # then open http://localhost:8001
+```
+
+## Code layout
+
+| File | Description |
+|---|---|
+| `js/geometry.js` | the three geometries in one formula, table outlines, tilings, projections |
+| `js/engine.js` | the two maps, orbits, the web, and merging its pieces into long lines |
+| `js/drift.js` | psychedelic mode: how the corners sway |
+| `js/plot.js` | projection to polylines, clipping, skipping lines under ink, stroke order |
+| `js/worker.js` | runs the web and the stroke order in a Web Worker |
+| `js/state.js` | settings, the examples, which sections each mode shows |
+| `js/main.js` | app wiring: controls, both canvases, export, theme |
+| `js/label.js`, `js/font.js`, `js/svg.js`, `js/controls.js`, `js/color-picker.js`, `js/color.js`, `js/about.js`, `js/markdown.js` | label, fonts, SVG and interface parts, mostly shared with Attractor Plotter |
+| `description.md` | the text of the About overlay |
+
+To add an example, add an entry to `EXAMPLES` in `js/state.js`.
+
+## How the plot is kept light
+
+Pieces of the web that lie on the same line are merged, so nothing is drawn twice and strokes are as long as possible. Lines that would only cover existing ink at the chosen pen width are skipped, strokes below a minimum length are left out, and the rest are ordered to shorten pen-up travel. These are all visible settings under *Pen and output*.
+
+## Tests
+
+`npm test` (Node.js, nothing to install) checks the syntax and runs the unit tests. The web is compared with brute force: every line drawn must separate points whose orbits differ, and every place where orbits part must have a line.
+
+## License
+
+[MIT](LICENSE)
