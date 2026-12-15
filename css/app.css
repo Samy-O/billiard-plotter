@@ -191,6 +191,23 @@ button:disabled{opacity:.4;cursor:default}
 /* The frost is a layer of its own: a backdrop-filter on .panel would make the fixed colour palette scroll with the panel. */
 @media (min-width:821px){
   .app[data-mode="view"]::after{content:"";position:absolute;inset:0 auto 0 0;width:374px;z-index:0;pointer-events:none;transition:opacity .2s;
-    background:color-mix(in srgb,var(--bg) 82%,transparent);-webkit-backdrop-filter:blur(5px);backdrop-filter:blur(5px)}
+    background:color-mix(in srgb,var(--bg) 62%,transparent);-webkit-backdrop-filter:blur(5px);backdrop-filter:blur(5px)}
   .app[data-mode="view"].ui-off::after{opacity:0}
 }
+
+/* corner distances: tabs and polygon, as in Attractor Plotter */
+.subHead{margin:17.6px 0 4.4px;font-size:14.3px;font-weight:400}
+.ptabs{display:flex;gap:17.6px;margin:0 0 11px;border-bottom:1px solid var(--line)}
+.ptabs button{border:0;border-bottom:1px solid transparent;border-radius:0;margin-bottom:-1px;padding:4.4px 0 6.6px;background:transparent;color:var(--muted);font-size:13.2px;letter-spacing:.06em;text-transform:uppercase}
+.ptabs button:hover{color:var(--ink)}
+.ptabs button[aria-selected="true"]{color:var(--ink);border-bottom-color:var(--ink)}
+.pad{display:block;width:100%;height:auto;margin:0 0 6px;touch-action:none;cursor:crosshair;user-select:none;-webkit-user-select:none}
+.pad .tri{fill:color-mix(in srgb,var(--ink) 4%,transparent);stroke:color-mix(in srgb,var(--ink) 40%,var(--bg));stroke-width:1}
+.pad .tbl{fill:color-mix(in srgb,var(--ink) 12%,transparent);stroke:var(--ink);stroke-width:1.25;stroke-linejoin:round}
+.pad .med{stroke:var(--line);stroke-width:1;stroke-dasharray:3 3}
+.pad .ctr{stroke:var(--muted);stroke-width:1;fill:none}
+.pad .foot{fill:var(--ink)}
+.pad .knob{fill:var(--bg);stroke:var(--ink);stroke-width:1.5}
+.pad:focus-visible{outline:none}
+.pad:focus-visible .knob{stroke-width:3}
+.pad text{fill:var(--ink);font:500 11px var(--mono)}

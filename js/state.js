@@ -3,7 +3,7 @@
 export const PAPERS = {A5: [148, 210], A4: [210, 297], A3: [297, 420]};   // portrait, mm
 
 const START = {
-  geometry: 'flat', map: 'area', shape: 'regular', n: 5, size: .8, kiteA: .236, seed: 1, lambda: 1,
+  geometry: 'flat', map: 'area', shape: 'regular', n: 5, size: .8, kiteA: .236, seed: 1, corners: [], lambda: 1,
   iterations: 60, reach: 8, projection: {flat: 'plane', hyperbolic: 'poincare', spherical: 'stereo'},
   pens: 1, split: 'age', table: true, orbit: false, orbitSteps: 200, connect: 1, start: [1.9, .75, 1],
 };
@@ -12,7 +12,7 @@ export const state = {
   colors: ['#ffb59e', '#8fd3ff', '#ffe08a'], orbitColor: '#ffffff', bgColor: '#12100f',
   paper: 'A4', orient: 'portrait', margin: 15, frame: 'page', frameLine: false,
   pen: .3, minStroke: .5, hide: true, bgSvg: false, speed: 40, speedUp: 150, lift: .25,
-  fill: false, fillDensity: 1, handles: true, drift: false, driftAmount: .2, driftSpeed: 1,
+  fill: false, fillDensity: 1, handles: true, cornerView: 'pad', cornerMethod: 'push', drift: false, driftPattern: 'wander', driftAmount: .2, driftSpeed: 1,
   labelOn: false, labelFont: 'plain', labelPos: 'bottom-left', labelSize: 4,
 };
 

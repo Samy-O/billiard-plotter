@@ -145,6 +145,28 @@ export function singularities(t, {map = 'area', iterations = 50, reach = 8, lamb
   return {paths: mergeLines(seg, meta, pens, t.k === 1), done, segments: meta.length, reason};
 }
 
+/* The web of the map and that of its inverse, which goes round the table the other way, in one. Each is the mirror image
+   of the other on the mirrored table, so a table with a mirror axis gets a web with the same axis: one direction alone
+   does not. shift: corner i is paired with corner shift - i (see mirrorAxis in drift.js); the pens are paired the same way. */
+export function bothWays(geometry, verts, shift, options) {
+  const n = verts.length, half = {...options, limit: (options.limit || 400000) / 2, budget: (options.budget || 8000) / 2};
+  const a = singularities(makeTable(geometry, verts), half);
+  const b = singularities(makeTable(geometry, verts.map((_, i) => { const [x, y] = verts[(shift - i + n) % n]; return [-x, y]; })), half);
+  for (let i = 0; i < b.paths.pts.length; i += 3) b.paths.pts[i] *= -1;
+  const all = {done: Math.min(a.done, b.done), segments: a.segments + b.segments, reason: a.done <= b.done ? a.reason || b.reason : b.reason};
+  if (options.map === 'length') {
+    const p = a.paths, q = b.paths, m = p.pts.length, pts = new Float64Array(m + q.pts.length);
+    pts.set(p.pts); pts.set(q.pts, m);
+    return {...all, paths: {pts, start: Uint32Array.from([...p.start, ...q.start.slice(1).map(s => s + m / 3)]), pen: Uint8Array.from([...p.pen, ...q.pen])}};
+  }
+  const seg = [], meta = [];                                          // many lines are in both: merge again
+  for (const {pts, start, pen} of [a.paths, b.paths]) for (let p = 0; p < pen.length; p++) for (let i = start[p] + 1; i < start[p + 1]; i++) {
+    for (let j = 3 * i - 3; j < 3 * i + 3; j++) seg.push(pts[j]);
+    meta.push(pen[p]);
+  }
+  return {...all, paths: mergeLines(seg, meta, options.pens || 1, geometry === 'spherical')};
+}
+
 /* The length map bends lines, so each generation is a set of polylines, refined where the map bends them. */
 function lengthWeb(t, {iterations, far, penOf, limit, late}) {
   const pts = [], start = [0], pen = [];
