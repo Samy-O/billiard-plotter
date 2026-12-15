@@ -188,4 +188,9 @@ button:disabled{opacity:.4;cursor:default}
 .stats{min-height:46px;transition:opacity .15s}
 .busy{width:14px;height:14px;margin-right:6px;box-sizing:border-box;border-radius:50%;border:2px solid var(--line);border-top-color:var(--ink);animation:spin .8s linear infinite}
 @keyframes spin{to{transform:rotate(360deg)}}
-@media (min-width:821px){.app[data-mode="view"] .panel{background:color-mix(in srgb,var(--bg) 82%,transparent);-webkit-backdrop-filter:blur(5px);backdrop-filter:blur(5px)}}
+/* The frost is a layer of its own: a backdrop-filter on .panel would make the fixed colour palette scroll with the panel. */
+@media (min-width:821px){
+  .app[data-mode="view"]::after{content:"";position:absolute;inset:0 auto 0 0;width:374px;z-index:0;pointer-events:none;transition:opacity .2s;
+    background:color-mix(in srgb,var(--bg) 82%,transparent);-webkit-backdrop-filter:blur(5px);backdrop-filter:blur(5px)}
+  .app[data-mode="view"].ui-off::after{opacity:0}
+}
