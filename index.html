@@ -40,6 +40,16 @@
       <div class="row field"><label for="shape">Shape</label><select id="shape"></select></div>
       <div id="tableCtl"></div>
       <div class="row field" id="tilingRow" hidden><label for="tiling">Fit to a tiling</label><select id="tiling"></select></div>
+      <h3 class="subHead" id="cornersHead">Corner distances</h3>
+      <div class="ptabs" role="tablist" aria-labelledby="cornersHead">
+        <button type="button" role="tab" id="ctab_pad" data-corners="pad" aria-controls="cornerPad">Shape</button>
+        <button type="button" role="tab" id="ctab_sliders" data-corners="sliders" aria-controls="cornerSliders">Sliders</button>
+      </div>
+      <div id="cornerPad" role="tabpanel" aria-labelledby="ctab_pad">
+        <div class="row field"><label for="cornerMethod">Displacement</label><select id="cornerMethod"></select></div>
+        <div id="cornerPadBox"></div>
+      </div>
+      <div id="cornerSliders" role="tabpanel" aria-labelledby="ctab_sliders" hidden></div>
     </section>
     <section data-sec="web">
       <h2>Web</h2>
@@ -49,7 +59,7 @@
     <section data-sec="drift">
       <h2>Psychedelic mode</h2>
       <div id="driftHead"></div>
-      <div id="driftOpts" hidden><div id="driftCtl"></div><p class="hint" id="driftInfo"></p></div>
+      <div id="driftOpts" hidden><div class="row field"><label for="driftPattern">Pattern</label><select id="driftPattern"></select></div><div id="driftCtl"></div><p class="hint" id="driftInfo"></p></div>
     </section>
     <section data-sec="orbit">
       <h2>Orbit</h2>

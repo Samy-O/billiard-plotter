@@ -4,7 +4,7 @@ A browser tool for exploring the fractal webs (singularities) of outer billiards
 
 **Try it: https://samy-o.github.io/billiard-plotter/**
 
-- **View mode:** pan and zoom into the web, drag the corners of the table, follow the orbit of a point, or turn on the psychedelic mode, where the corners sway slowly and the web follows.
+- **View mode:** pan and zoom into the web, drag the corners of the table or set their distances with a shape or sliders, follow the orbit of a point, or turn on the psychedelic mode, where the corners move slowly, in one of four patterns, and the web follows.
 - **Plot mode:** frames the same view on an A5, A4 or A3 page and exports it as an SVG in millimetres, one layer per pen, with an optional single-stroke label and a time estimate.
 
 The table itself is empty by nature. *Fill the table* mirrors the web into it, so the lines go on inside and converge on its centre; *Density inside* thins them out.
@@ -29,8 +29,9 @@ python3 scripts/serve.py 8001     # then open http://localhost:8001
 |---|---|
 | `js/geometry.js` | the three geometries in one formula, table outlines, tilings, projections |
 | `js/engine.js` | the two maps, orbits, the web, and merging its pieces into long lines |
-| `js/drift.js` | psychedelic mode: how the corners sway |
+| `js/drift.js` | psychedelic mode: the patterns the corners move in |
 | `js/fill.js` | the mirror image of the web inside the table |
+| `js/corners.js`, `js/corner-pad.js` | the distance of each corner from the origin: limits, the displacement methods, and the polygon control |
 | `js/plot.js` | projection to polylines, clipping, skipping lines under ink, stroke order |
 | `js/worker.js` | runs the web and the stroke order in a Web Worker |
 | `js/state.js` | settings, the examples, which sections each mode shows |

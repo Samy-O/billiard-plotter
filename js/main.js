@@ -1,10 +1,12 @@
 // App wiring: controls, the View and Plot canvases, the worker, theme and export.
 import {state, EXAMPLES, applyExample, LAYOUT, PAPERS} from './state.js';
-import {PROJECTIONS, chartRadius, outline, isConvex, tilings, tilingRadius, project, unproject, hasDisk, unit} from './geometry.js';
+import {PROJECTIONS, chartRadius, outline, tilings, tilingRadius, project, unproject, hasDisk, isCurved, unit} from './geometry.js';
 import {makeTable, orbit, tangent} from './engine.js';
 import {flatten, clipLine, lineLength, orderStrokes} from './plot.js';
 import {mulberry32} from './font.js';
-import {sway} from './drift.js';
+import {PATTERNS, mirrorAxis, sway} from './drift.js';
+import {STEP, METHODS, ranges, scaled, validTable, moveOne, moveAll} from './corners.js';
+import {makeCornerPad} from './corner-pad.js';
 import {buildLabel, labelBand} from './label.js';
 import {buildSvg} from './svg.js';
 import {hexRgb, mixHex} from './color.js';
@@ -42,7 +44,7 @@ worker.onmessage = ({data: r}) => {
 };
 worker.onerror = e => { busy = false; $('busy').hidden = true; notice('The computation failed to start: ' + (e.message || 'is the page served over http?')); };
 
-const webOptions = () => ({map: state.map, iterations: state.iterations, reach: state.reach, lambda: lambda(), pens: state.pens, split: state.split, fill: state.fill ? state.fillDensity : 0});
+const webOptions = () => ({map: state.map, iterations: state.iterations, reach: state.reach, lambda: lambda(), pens: state.pens, split: state.split, both: state.drift && state.driftPattern === 'kaleidoscope' ? mirrorAxis(rest).shift : -1, fill: state.fill ? state.fillDensity : 0});
 
 /* A quick, shorter run while something is being dragged; the full one when it rests. */
 let restTimer = 0;
@@ -63,7 +65,7 @@ function compute(quick = false) {
    few, the number of steps drawn goes down. Plot mode holds the table as it is at that moment, with all the steps. */
 let rest = [], driftT = 0, driftJob = null, driftLast = 0, driftDepth = 0, driftFrame = 0, driftShown = 0, driftGap = 0;
 const drifting = () => state.drift && state.mode === 'view';
-const swayed = () => state.drift ? sway(rest, driftT, state.driftAmount, state.geometry === 'hyperbolic') : rest.map(p => [...p]);
+const swayed = () => state.drift ? sway(rest, driftT, state.driftAmount, state.geometry === 'hyperbolic', state.driftPattern) : rest.map(p => [...p]);
 function driftRestart() {   // a setting changed: show the current table now, and find the right depth again
   clearTimeout(restTimer); latest.web = ++jobId; waiting.web = null; driftJob = {id: 0}; plotted = null;
   state.verts = swayed(); table = makeTable(state.geometry, state.verts); updateOrbit();
@@ -95,10 +97,44 @@ function setDrift(on) {
 }
 
 /* ---------- Table ---------- */
-function buildVerts() {
+function buildVerts(keepCorners = false) {
   const r = chartRadius(state.geometry, state.size);
-  rest = outline(state.shape, {n: state.n, kiteA: state.kiteA, random: mulberry32(state.seed)}).map(p => p.map(c => c * r));
-  state.verts = swayed();
+  setBase(outline(state.shape, {n: state.n, kiteA: state.kiteA, random: mulberry32(state.seed)}).map(p => p.map(c => c * r)), keepCorners);
+}
+
+/* Corner distances. base: the corners of the chosen shape; state.corners: how far out each one is, as a factor of that. */
+let base = [], cornerPad = null, cornerCtl = [];
+const uneven = () => state.corners.some(f => Math.abs(f - 1) > 1e-6);
+function setBase(pts, keep) {
+  base = pts;
+  state.corners = keep && state.corners.length === pts.length ? moveAll(state.geometry, base, state.corners) : pts.map(() => 1);
+  placeCorners(); buildCornerControls();
+}
+function placeCorners() { rest = scaled(base, state.corners); state.verts = swayed(); }
+function setCorners(f) { state.corners = f; edited(); placeCorners(); compute(true); syncExample(); syncTiling(); }
+function cornerText(p) {   // true distance from the origin, in table radii or units of curvature
+  const d = Math.hypot(p[0], p[1]);
+  return (state.geometry === 'hyperbolic' ? Math.atanh(Math.min(d, .99999)) : state.geometry === 'spherical' ? Math.atan(d) : d).toFixed(2);
+}
+function buildCornerPad(from = null) {
+  $('cornerPadBox').textContent = '';
+  cornerPad = makeCornerPad($('cornerPadBox'), {base, method: state.cornerMethod, ranges: ranges(state.geometry, base, state.cornerMethod, state.corners), get: () => state.corners, now: () => state.verts, text: cornerText, from,
+    draw: p => project(proj(), p[0], p[1], 1), curved: isCurved(proj()),
+    onMove: f => { setCorners(moveAll(state.geometry, base, f)); syncCorners(); }});
+}
+function buildCornerControls() {
+  const r = ranges(state.geometry, base), sliders = $('cornerSliders');
+  buildCornerPad(); sliders.textContent = '';
+  cornerCtl = base.map((_, i) => addSlider(sliders, {id: 'corner' + i, label: 'Corner ' + (i + 1), min: Math.min(r[i].min, state.corners[i]), max: Math.max(r[i].max, state.corners[i]), step: STEP, value: state.corners[i], fmt: v => cornerText([base[i][0] * v, base[i][1] * v]),
+    onInput: v => { setCorners(moveOne(state.geometry, base, state.corners, i, v)); if (state.corners[i] !== v) cornerCtl[i].set(state.corners[i]); if (state.cornerMethod === 'symbiotic') buildCornerPad(); else cornerPad.sync(); }}));
+}
+function syncCorners() {   // another method can go past the sliders' own range: let them follow
+  cornerCtl.forEach((c, i) => { const inp = $('corner' + i), v = state.corners[i]; if (v < +inp.min) inp.min = v; if (v > +inp.max) inp.max = v; c.set(v); });
+}
+function showCorners(v) {
+  state.cornerView = v;
+  for (const b of document.querySelectorAll('[data-corners]')) { const on = b.dataset.corners === v; b.setAttribute('aria-selected', on); b.tabIndex = on ? 0 : -1; $(b.getAttribute('aria-controls')).hidden = !on; }
+  redraw();
 }
 function resetView(span) { state.view = {x: 0, y: 0, span: span || HOME[proj()]}; ctl.zoom?.set(zoomOf()); }
 const zoomOf = () => clamp(HOME[proj()] / state.view.span, .2, 400);
@@ -129,7 +165,9 @@ function updateOrbit() {
 
 /* ---------- Drawing ---------- */
 let frame = 0;
-function redraw() { if (!frame) frame = requestAnimationFrame(() => { frame = 0; if (state.mode === 'view') drawView(); else drawPage(); }); }
+function redraw() { if (!frame) frame = requestAnimationFrame(() => { frame = 0; if (state.mode === 'view') drawView(); else drawPage(); followTable(); }); }
+let followed = null;   // the corners last shown in the polygon control: it moves in step with the drawing
+function followTable() { if (followed !== state.verts && state.cornerView === 'pad') { followed = state.verts; cornerPad.drawTable(); } }
 const tablePaths = () => ({pts: [...state.verts, state.verts[0]].flatMap(p => [p[0], p[1], 1]), start: [0, state.verts.length + 1], pen: [0]});
 const onScreen = (v, V) => { const P = project(proj(), ...V); return [v.ox + (P[0] - v.x) * v.s, v.oy - (P[1] - v.y) * v.s]; };
 function trace(ctx, xy) { ctx.moveTo(xy[0], xy[1]); for (let i = 2; i < xy.length; i += 2) ctx.lineTo(xy[i], xy[i + 1]); }
@@ -169,6 +207,11 @@ function drawView() {
   ctx.lineWidth = 1.5; ctx.fillStyle = state.bgColor;
   ctx.strokeStyle = state.colors[0];
   if (state.handles) for (const p of state.verts) { const [x, y] = onScreen(screen, [p[0], p[1], 1]); ctx.beginPath(); ctx.arc(x, y, 5, 0, 7); ctx.fill(); ctx.stroke(); }
+  if (state.handles && state.cornerView === 'sliders') {   // which slider is which corner
+    const at = state.verts.map(p => onScreen(screen, [p[0], p[1], 1])), mx = at.reduce((s, p) => s + p[0], 0) / at.length, my = at.reduce((s, p) => s + p[1], 0) / at.length;
+    ctx.font = '600 13px "JetBrains Mono", monospace'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.lineWidth = 4; ctx.strokeStyle = state.bgColor; ctx.fillStyle = state.colors[0];
+    at.forEach(([x, y], i) => { const l = Math.hypot(x - mx, y - my) || 1, tx = x + (x - mx) / l * 17, ty = y + (y - my) / l * 17; ctx.strokeText(i + 1, tx, ty); ctx.fillText(i + 1, tx, ty); });
+  }
   if (state.orbit && !(proj() === 'ortho' && state.start[2] < 0)) { const [x, y] = onScreen(screen, state.start); ctx.strokeStyle = state.orbitColor; ctx.beginPath(); ctx.arc(x, y, 7, 0, 7); ctx.fill(); ctx.stroke(); ctx.beginPath(); ctx.arc(x, y, 1.5, 0, 7); ctx.stroke(); }
 }
 
@@ -255,8 +298,8 @@ function wireCanvas(cv) {
     if (V[2] <= .05) return;
     const to = [V[0] / V[2], V[1] / V[2]], from = state.verts[grab];   // the corner at rest moves as much as the one on screen
     const verts = rest.map((q, i) => i === grab ? [q[0] + to[0] - from[0], q[1] + to[1] - from[1]] : q);
-    if (!isConvex(verts) || (state.geometry === 'hyperbolic' && Math.hypot(...verts[grab]) > .995)) return;
-    rest = verts; state.verts = swayed(); state.shape = 'custom'; state.example = 'custom'; syncControls(); compute(true);
+    if (!validTable(state.geometry, verts)) return;
+    setBase(verts); state.shape = 'custom'; state.example = 'custom'; syncControls(); compute(true);
   };
   cv.addEventListener('pointerdown', e => {
     cv.setPointerCapture(e.pointerId); cv.focus({preventScroll: true}); ptr.set(e.pointerId, at(e));
@@ -290,7 +333,7 @@ function wireCanvas(cv) {
 function options(sel, list) { sel.textContent = ''; for (const [v, name] of list) { const o = el('option'); o.value = v; o.textContent = name; sel.append(o); } enhanceSelect(sel); }
 function onSelect(id, fn) { $(id).addEventListener('change', e => { fn(e.target.value); syncControls(); }); }
 function edited() { state.example = 'custom'; }
-function reshape(quick) { edited(); if (state.shape === 'custom') state.shape = 'regular'; buildVerts(); compute(quick); syncControls(); }
+function reshape(quick, keepCorners) { edited(); if (state.shape === 'custom') state.shape = 'regular'; buildVerts(keepCorners); compute(quick); syncControls(); }
 function setOrbit(on) { state.orbit = on; ctl.orbit.ck.checked = on; $('orbitOpts').hidden = !on; updateOrbit(); redraw(); if (state.mode === 'plot') requestPlot(); }
 /* Put the start point just outside the table if it is not a valid one here. */
 function placeStart() { if (tangent(makeTable(state.geometry, state.verts), state.start) < 0 || (state.geometry === 'hyperbolic' && Math.hypot(state.start[0], state.start[1]) / state.start[2] > .99)) { const r = chartRadius(state.geometry, state.size); state.start = [r * 1.17, r * .31, 1]; } }
@@ -315,12 +358,24 @@ function buildControls() {
   onSelect('shape', s => { if (s === 'custom') return; state.shape = s; reshape(); placeStart(); updateOrbit(); });
   onSelect('tiling', m => { if (+m) { state.size = tilingRadius(state.geometry, state.n, +m); state.shape = 'regular'; reshape(); } });
   onSelect('split', s => { state.split = s; compute(); });
-  onSelect('projection', p => { state.projection[state.geometry] = p; resetView(); moved(); });
+  onSelect('projection', p => { state.projection[state.geometry] = p; resetView(); buildCornerPad(); moved(); });
 
   slider('n', 'tableCtl', {label: 'Sides', min: 3, max: 12, step: 1, onInput: v => { state.n = v; reshape(true); }});
   slider('kiteA', 'tableCtl', {label: 'Kite tail (A)', min: .02, max: 1, step: .001, tip: 'How far the fourth corner sticks out. 0.236 is the Penrose kite; for irrational values some orbits travel away for ever.', onInput: v => { state.kiteA = v; reshape(true); }});
-  slider('size', 'tableCtl', {label: 'Table size', min: .05, max: 3, step: .001, tip: 'Radius of the table, in units of the curvature. In curved space a bigger table gives a different web, not a scaled one.', onInput: v => { state.size = v; reshape(true); }});
+  slider('size', 'tableCtl', {label: 'Table size', min: .05, max: 3, step: .001, tip: 'Radius of the table, in units of the curvature. In curved space a bigger table gives a different web, not a scaled one.', onInput: v => { state.size = v; reshape(true, true); }});
   $('tableCtl').append($('tilingRow'));
+  const tabs = [...document.querySelectorAll('[data-corners]')];
+  tabs.forEach((b, i) => {
+    b.addEventListener('click', () => showCorners(b.dataset.corners));
+    b.addEventListener('keydown', e => { if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') { e.preventDefault(); const o = tabs[1 - i]; o.click(); o.focus(); } });
+  });
+  showCorners(state.cornerView);
+  options($('cornerMethod'), METHODS); $('cornerMethod').value = state.cornerMethod;
+  $('cornerMethod').addEventListener('change', e => {   // the point stays and the corners follow the new method, unless the sliders set them
+    const from = state.cornerMethod, to = state.cornerMethod = e.target.value;   // symbiotic takes the table as it is, and leaves it so
+    const at = uneven() && from !== 'symbiotic' && to !== 'symbiotic' ? cornerPad.place() : null;
+    buildCornerPad(at);
+  });
 
   slider('iterations', 'webCtl', {label: 'Steps', min: 1, max: 1000, log: true, step: 1, round: Math.round, tip: 'How many steps of the map to follow the breaks through. More steps fill in finer detail.', onInput: redo('iterations')});
   slider('reach', 'webCtl', {label: 'Reach', min: 2, max: 30, step: 1, tip: 'How far from the table the web is computed, in table radii. Raise it when zooming out.', onInput: redo('reach')});
@@ -332,9 +387,11 @@ function buildControls() {
   addCheck($('webCtl'), {id: 'fill', label: 'Fill the table', tip: 'Mirrors the web into the table: the lines go on inside, and what is far away gathers at the centre.', checked: state.fill, onChange: v => { state.fill = v; ctl.fillDensity.row.hidden = !v; if (!drifting()) compute(); }});
   slider('fillDensity', 'webCtl', {label: 'Density inside', min: .02, max: 1, step: .01, fmt: v => Math.round(v * 100) + ' %', tip: 'How much of the mirrored web to draw, by line length. The shortest lines go first, so the centre clears and the main curves stay.', onInput: v => { state.fillDensity = v; if (!drifting()) compute(); }});
   ctl.fillDensity.row.hidden = !state.fill;
-  ctl.drift = addCheck($('driftHead'), {id: 'drift', label: 'Let the table drift', tip: 'The corners sway slowly back and forth, each at its own pace, and the web follows. The eye button hides the controls.', checked: state.drift, onChange: setDrift});
+  ctl.drift = addCheck($('driftHead'), {id: 'drift', label: 'Let the table move', tip: 'The corners move slowly around their places, and the web follows. The eye button hides the controls.', checked: state.drift, onChange: setDrift});
+  options($('driftPattern'), PATTERNS); $('driftPattern').value = state.driftPattern;
+  $('driftPattern').addEventListener('change', e => { state.driftPattern = e.target.value; setDrift(state.drift); });   // starts again from rest
   slider('driftAmount', 'driftCtl', {label: 'Amount', min: .01, max: 1, step: .01, fmt: v => Math.round(v * 100) + ' %', tip: 'How far the corners move from their places. The table always stays convex.', onInput: v => { state.driftAmount = v; }});
-  slider('driftSpeed', 'driftCtl', {label: 'Speed', min: .1, max: 5, step: .05, log: true, fmt: v => v.toFixed(2) + 'x', tip: 'At 1x a corner takes 14 to 30 seconds to sway back and forth.', onInput: v => { state.driftSpeed = v; }});
+  slider('driftSpeed', 'driftCtl', {label: 'Speed', min: .1, max: 5, step: .05, log: true, fmt: v => v.toFixed(2) + 'x', tip: 'At 1x a full movement takes 14 to 30 seconds.', onInput: v => { state.driftSpeed = v; }});
 
   ctl.orbit = addCheck($('orbitHead'), {id: 'orbit', label: 'Follow one point', tip: 'Draws where a single point goes, step after step. Drag the ring to move the start, or Shift + click anywhere.', checked: state.orbit, onChange: setOrbit});
   const orb = k => v => { state[k] = v; updateOrbit(); redraw(); if (state.mode === 'plot') requestPlot(80); };
@@ -374,6 +431,10 @@ function buildControls() {
   });
   $('reset').addEventListener('click', () => { const k = EXAMPLES[state.example] ? state.example : 'pentagon'; applyExample(k); buildVerts(); placeStart(); resetView(EXAMPLES[k].span); compute(); syncControls(); });
 }
+function syncTiling() {
+  const m = uneven() ? 0 : tilings(state.geometry, state.n).find(m => Math.abs(tilingRadius(state.geometry, state.n, m) - state.size) < 6e-4);
+  $('tiling').value = String(m || 0);
+}
 function syncExample() { $('example').value = state.example; }
 /* Brings every control in line with the state, and shows only those that apply. */
 function syncControls() {
@@ -390,7 +451,7 @@ function syncControls() {
   const ms = flat || state.shape !== 'regular' ? [] : tilings(state.geometry, state.n);
   $('tilingRow').hidden = !ms.length;
   options($('tiling'), [['0', 'Free size'], ...ms.map(m => [String(m), `${m} around each corner`])]);
-  $('tiling').value = String(ms.find(m => Math.abs(tilingRadius(state.geometry, state.n, m) - state.size) < 6e-4) || 0);
+  if (ms.length) syncTiling();
   options($('projection'), PROJECTIONS[state.geometry]); $('projection').value = proj(); $('projectionRow').hidden = flat;
 }
 
@@ -421,7 +482,7 @@ function svg() {
   return buildSvg({W: p.W, H: p.H, layers: plotted.layers.map((l, i) => ({id: 'layer' + (i + 1), label: `${i + 1} ${l.name}`, color: l.color, pen: state.pen, paths: l.paths.map(xy => ({xy, n: xy.length / 2}))})),
     paper: state.bgSvg ? {bgColor: state.bgColor, lineColor: state.colors[0], pen: state.pen} : null});
 }
-const fileName = () => `billiard-${state.geometry}-${state.map}-${state.shape === 'regular' ? 'n' + state.n : state.shape}${state.fill ? '-filled' : ''}${state.drift ? '-drift' : ''}-k${state.iterations}-${state.paper}.svg`;
+const fileName = () => `billiard-${state.geometry}-${state.map}-${state.shape === 'regular' ? 'n' + state.n : state.shape}${uneven() ? '-uneven' : ''}${state.fill ? '-filled' : ''}${state.drift ? '-' + state.driftPattern : ''}-k${state.iterations}-${state.paper}.svg`;
 let statusTimer = 0;
 function say(msg) { $('status').textContent = msg; clearTimeout(statusTimer); statusTimer = setTimeout(() => { $('status').textContent = ''; }, 4000); }
 $('download').addEventListener('click', () => {
