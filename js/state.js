@@ -12,7 +12,7 @@ export const state = {
   colors: ['#ffb59e', '#8fd3ff', '#ffe08a'], orbitColor: '#ffffff', bgColor: '#12100f',
   paper: 'A4', orient: 'portrait', margin: 15, frame: 'page', frameLine: false,
   pen: .3, minStroke: .5, hide: true, bgSvg: false, speed: 40, speedUp: 150, lift: .25,
-  drift: false, driftAmount: .2, driftSpeed: 1,
+  fill: false, fillDensity: 1, handles: true, drift: false, driftAmount: .2, driftSpeed: 1,
   labelOn: false, labelFont: 'plain', labelPos: 'bottom-left', labelSize: 4,
 };
 
