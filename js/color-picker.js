@@ -27,6 +27,7 @@ export function enhanceColor(input, {presets = []} = {}) {
   if (lab) { lab.id = lab.id || 'lbl_' + input.id; lab.htmlFor = btn.id; btn.setAttribute('aria-labelledby', lab.id + ' ' + btn.id); }
   sw.setAttribute('aria-hidden', 'true'); btn.append(sw, txt);
 
+  pop.popover = 'manual';   // shown above everything, also above the colours of psychedelic mode, which would tint it
   pop.hidden = true; pop.setAttribute('role', 'dialog'); pop.setAttribute('aria-label', name + ' colour');
   sv.tabIndex = 0; sv.setAttribute('role', 'slider'); sv.setAttribute('aria-label', 'Saturation and brightness'); sv.append(svKnob);
   hue.tabIndex = 0; hue.setAttribute('role', 'slider'); hue.setAttribute('aria-label', 'Hue');
@@ -101,9 +102,9 @@ export function enhanceColor(input, {presets = []} = {}) {
     },
     open() {
       if (current) current.close();
-      fromInput(); pop.hidden = false; btn.setAttribute('aria-expanded', 'true'); current = api; api.place();
+      fromInput(); pop.hidden = false; pop.showPopover?.(); btn.setAttribute('aria-expanded', 'true'); current = api; api.place();
     },
-    close() { pop.hidden = true; btn.setAttribute('aria-expanded', 'false'); if (current === api) current = null; },
+    close() { if (!pop.hidden) pop.hidePopover?.(); pop.hidden = true; btn.setAttribute('aria-expanded', 'false'); if (current === api) current = null; },
   };
   btn.addEventListener('click', () => pop.hidden ? api.open() : api.close());
   wrap.addEventListener('focusout', e => { if (!pop.hidden && e.relatedTarget && !wrap.contains(e.relatedTarget)) api.close(); });
