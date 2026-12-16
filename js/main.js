@@ -37,14 +37,14 @@ worker.onmessage = ({data: r}) => {
   busy = false; pump();
   if (r.error) { notice('Could not compute this web: ' + r.error); return; }
   if (r.kind === 'web') {
-    if (r.id === driftJob?.id) driftShow(); else if (driftJob) return;   // an answer from before a change
+    if (r.id === driftJob?.id) { if (r.reason) driftDepth = Math.min(driftDepth, Math.max(10, r.done)); driftShow(); } else if (driftJob) return;   // an answer from before a change
     web = r.paths; info = r; redraw();
     if (r.id === latest.web) { updateNotice(); if (state.mode === 'plot') requestPlot(); }
   } else if (r.id === latest.plot && !waiting.web) { plotted = r; finishPage(); redraw(); updateStats(); }
 };
 worker.onerror = e => { busy = false; $('busy').hidden = true; notice('The computation failed to start: ' + (e.message || 'is the page served over http?')); };
 
-const webOptions = () => ({map: state.map, iterations: state.iterations, reach: state.reach, lambda: lambda(), pens: state.pens, split: state.split, both: state.drift && state.driftPattern === 'kaleidoscope' ? mirrorAxis(rest).shift : -1, fill: state.fill ? state.fillDensity : 0});
+const webOptions = () => ({map: state.map, iterations: state.iterations, reach: state.reach, lambda: lambda(), pens: state.pens, split: state.split, both: state.drift && state.driftPattern === 'kaleidoscope' ? mirrorAxis(rest).shift : -1, fill: state.fill ? state.fillDensity : 0, soft: drifting()});
 
 /* A quick, shorter run while something is being dragged; the full one when it rests. */
 let restTimer = 0;
@@ -178,9 +178,10 @@ function drawScene(ctx, v, width, tol) {
   ctx.lineJoin = ctx.lineCap = 'round'; ctx.lineWidth = width;
   if (hasDisk(P)) { ctx.strokeStyle = state.colors[0]; ctx.beginPath(); ctx.arc(v.ox - v.x * v.s, v.oy + v.y * v.s, v.s, 0, 7); ctx.stroke(); }
   if (web) {
-    const by = Array.from({length: 3}, () => new Path2D());
-    flatten(web, P, v, tol, (xy, p) => trace(by[p], xy));
-    for (let p = state.pens - 1; p >= 0; p--) { ctx.strokeStyle = state.colors[p]; ctx.stroke(by[p]); }
+    const by = new Map(), {fade} = web;                                // lines by pen, and by how faint they are in 24 grades
+    flatten(fade ? {...web, pen: web.pen.map((p, i) => p + 4 * Math.round((255 - fade[i]) / 255 * 24))} : web, P, v, tol, (xy, k) => { if (!by.has(k)) by.set(k, new Path2D()); trace(by.get(k), xy); });
+    for (const k of [...by.keys()].sort((a, b) => b % 4 - a % 4 || b - a)) { ctx.strokeStyle = state.colors[k % 4]; ctx.globalAlpha = 1 - (k >> 2) / 24; ctx.stroke(by.get(k)); }
+    ctx.globalAlpha = 1;
   }
   if (state.table) {
     ctx.beginPath(); flatten(tablePaths(), P, v, tol, xy => trace(ctx, xy));
@@ -385,7 +386,7 @@ function buildControls() {
   ctl.table = addCheck($('webCtl'), {id: 'table', label: 'Draw the table', checked: state.table, onChange: v => { state.table = v; redraw(); if (state.mode === 'plot') requestPlot(); }});
 
   addCheck($('webCtl'), {id: 'fill', label: 'Fill the table', tip: 'Mirrors the web into the table: the lines go on inside, and what is far away gathers at the centre.', checked: state.fill, onChange: v => { state.fill = v; ctl.fillDensity.row.hidden = !v; if (!drifting()) compute(); }});
-  slider('fillDensity', 'webCtl', {label: 'Density inside', min: .02, max: 1, step: .01, fmt: v => Math.round(v * 100) + ' %', tip: 'How much of the mirrored web to draw, by line length. The shortest lines go first, so the centre clears and the main curves stay.', onInput: v => { state.fillDensity = v; if (!drifting()) compute(); }});
+  slider('fillDensity', 'webCtl', {label: 'Density inside', min: .02, max: 1, step: .01, fmt: v => Math.round(v * 100) + ' %', tip: 'How much of the mirrored web to draw. The lines of the latest steps go first, so the fine detail clears and the main curves stay.', onInput: v => { state.fillDensity = v; if (!drifting()) compute(); }});
   ctl.fillDensity.row.hidden = !state.fill;
   ctl.drift = addCheck($('driftHead'), {id: 'drift', label: 'Let the table move', tip: 'The corners move slowly around their places, and the web follows. The eye button hides the controls.', checked: state.drift, onChange: setDrift});
   options($('driftPattern'), PATTERNS); $('driftPattern').value = state.driftPattern;

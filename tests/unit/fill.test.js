@@ -1,7 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {mirror, fillTable} from '../../js/fill.js';
-import {outline} from '../../js/geometry.js';
+import {outline, unit, dot} from '../../js/geometry.js';
+import {sway} from '../../js/drift.js';
 import {makeTable, singularities, tangent} from '../../js/engine.js';
 
 const tables = [['flat', 1], ['hyperbolic', .55], ['spherical', .4]].flatMap(([g, r]) =>
@@ -43,22 +44,49 @@ for (const [name, t] of tables) {
   });
 }
 
-test('a lower density keeps the longest lines, and the symmetry', () => {
-  const t = makeTable('flat', outline('regular', {n: 5})), {paths} = singularities(t, {iterations: 40});
-  const n = paths.pen.length, lengths = r => Array.from(r.pen.slice(n), (_, p) => {
-    let l = 0;
-    for (let i = r.start[n + p] + 1; i < r.start[n + p + 1]; i++) l += Math.hypot(r.pts[3 * i] - r.pts[3 * i - 3], r.pts[3 * i + 1] - r.pts[3 * i - 2]);
-    return l;
-  });
-  const sum = l => l.reduce((a, b) => a + b, 0), all = lengths(fillTable(t, paths));
-  let before = Infinity;
-  for (const d of [.8, .5, .2, .02]) {
-    const r = fillTable(t, paths, d), some = lengths(r), gone = [...all].sort((a, b) => b - a).slice(some.length);
-    assert.ok(some.length < before && some.length >= 5); before = some.length;
-    assert.equal(some.length % 5, 0);
-    assert.ok(sum(some) >= d * sum(all) - 1e-9);
-    assert.ok(Math.min(...some) >= gone[0] - 1e-9);
+test('a lower density keeps the lines of the first steps, and the symmetry', () => {
+  const t = makeTable('flat', outline('regular', {n: 5})), {paths, aged} = singularities(t, {iterations: 40, aged: true, pens: 3}), n = paths.pen.length;
+  const total = r => { let l = 0; for (let p = n; p < r.pen.length; p++) for (let i = r.start[p] + 1; i < r.start[p + 1]; i++) l += Math.hypot(r.pts[3 * i] - r.pts[3 * i - 3], r.pts[3 * i + 1] - r.pts[3 * i - 2]); return l; };
+  const all = total(fillTable(t, paths)), got = [.8, .5, .2, .02].map(d => fillTable(t, paths, d, aged));
+  got.forEach((r, i) => {
     assert.equal(r.start.at(-1) * 3, r.pts.length);
+    assert.ok(r.pen.length > n && (r.pen.length - n) % 5 === 0 && r.pen.every(p => p < 3));
+    assert.ok(i === 0 || total(r) <= total(got[i - 1]));
+    assert.ok(Math.abs(total(r) / all - [.8, .5, .2, .02][i]) < .15, `${total(r) / all}`);
+  });
+});
+
+test('cut up by age, the web has the same ink', () => {
+  for (const [g, o] of [['flat', {iterations: 20}], ['spherical', {iterations: 10}], ['flat', {iterations: 10, map: 'length'}]]) {
+    const t = makeTable(g, outline('regular', {n: 5}).map(p => p.map(c => c * (g === 'flat' ? 1 : .4)))), {paths, aged} = singularities(t, {...o, aged: true});
+    const ink = ({pts, start, pen}) => { let l = 0; for (let p = 0; p < pen.length; p++) for (let i = start[p] + 1; i < start[p + 1]; i++) { const a = unit([...pts.slice(3 * i - 3, 3 * i)]), b = unit([...pts.slice(3 * i, 3 * i + 3)]); l += Math.acos(Math.min(1, dot(a, b))); } return l; };
+    assert.ok(Math.abs(ink(paths) - ink(aged)) < 1e-3 * ink(paths));
+    assert.ok(new Set(aged.pen).size > 5);
+    const only = singularities(t, {...o, aged: 'only', pens: 3}).paths;
+    assert.ok(Math.abs(ink(paths) - ink(only)) < 1e-3 * ink(paths) && only.pen.every(p => p < 3));
+  }
+});
+
+/* Share of the ink of a that b does not have near by, counting how solid both are. */
+function popped(a, b, from, near = .012) {
+  const points = r => { const out = []; for (let p = from(r); p < r.pen.length; p++) for (let i = r.start[p] + 1; i < r.start[p + 1]; i++) { const [x, y, , u, v] = r.pts.slice(3 * i - 3, 3 * i + 3), l = Math.hypot(u - x, v - y), m = Math.ceil(l / .006); for (let j = 0; j < m; j++) out.push([x + (j + .5) / m * (u - x), y + (j + .5) / m * (v - y), l / m, r.fade ? r.fade[p] / 255 : 1]); } return out; };
+  const cell = (x, y) => Math.floor(x / near) + ',' + Math.floor(y / near), grid = new Map();
+  for (const [x, y, , s] of points(b)) for (const dx of [-near, 0, near]) for (const dy of [-near, 0, near]) { const k = cell(x + dx, y + dy); grid.set(k, Math.max(grid.get(k) || 0, s)); }
+  let miss = 0, all = 0;
+  for (const [x, y, l, s] of points(a)) { all += l * s; miss += l * Math.max(0, s - (grid.get(cell(x, y)) || 0)); }
+  return miss / all;
+}
+test('no line blinks inside a moving table', () => {
+  const rest = outline('regular', {n: 5});
+  for (const [t0, density] of [[0, .15], [40, .5], [40, .15]]) {
+    const moving = {}, count = new Map();
+    let last = null;
+    for (let f = 0; f < 30; f++) {
+      const t = makeTable('flat', sway(rest, t0 + f / 30, .2)), w = singularities(t, {iterations: 40, aged: true}), r = fillTable(t, w.paths, density, w.aged, moving);
+      count.set(r, w.paths.pen.length);
+      if (last) for (const [a, b] of [[last, r], [r, last]]) { const p = popped(a, b, r => count.get(r)); assert.ok(p < .04, `${(100 * p).toFixed(1)} % at frame ${f}, density ${density}`); }
+      last = r;
+    }
   }
 });
 
