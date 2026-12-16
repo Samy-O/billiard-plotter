@@ -222,5 +222,5 @@ button:disabled{opacity:.4;cursor:default}
 .switchRow label{display:block;cursor:pointer}
 input.switch{position:relative;width:35.2px;height:19.8px;border-radius:9.9px}
 input.switch::before{content:"";position:absolute;left:2.2px;top:50%;width:13.2px;height:13.2px;box-sizing:border-box;border:1px solid var(--ink);border-radius:50%;transform:translateY(-50%);transition:left .15s}
-input.switch:checked{box-shadow:none}
-input.switch:checked::before{left:calc(100% - 15.4px);background:var(--bg);border-color:var(--bg)}
+input.switch:checked{background:var(--bg);box-shadow:inset 0 0 0 1px var(--ink)}   /* on: a thicker outline, and a full knob */
+input.switch:checked::before{left:calc(100% - 15.4px);background:var(--ink)}
