@@ -111,8 +111,10 @@ function tooShort(t, p, q) {
    done: generations finished; fewer than asked when the segment limit or the time budget (ms) stops the run, with the
    reason 'limit' or 'time'. reach: radius that the flat web must cover. aged: also return the web cut up by age, as
    `aged`: paths whose pen is 4 * the step they come from + their pen. Where steps overlap, the earliest counts.
-   aged 'only': saves time, `paths` is then that web too, in more pieces than needed but with the same lines. */
-export function singularities(t, {map = 'area', iterations = 50, reach = 8, lambda = 1, pens = 1, split = 'age', limit = 400000, budget = 8000, aged = false} = {}) {
+   aged 'only': saves time, `paths` is then that web too, in more pieces than needed but with the same lines.
+   merge: false saves most of the time: pieces that lie on one line stay apart, also where they overlap. Good enough to
+   look at for a moment, not to plot. */
+export function singularities(t, {map = 'area', iterations = 50, reach = 8, lambda = 1, pens = 1, split = 'age', limit = 400000, budget = 8000, aged = false, merge = true} = {}) {
   if (map === 'length' && t.k) throw new Error('The length map is only available in flat geometry');
   const t0 = performance.now(), late = () => performance.now() - t0 > budget;
   const far = lambda < 1 ? Math.max(200, 4 * reach) : 2.5 * reach + 2, prune = t.k === 0 && lambda === 1 ? far : Infinity;
@@ -144,10 +146,23 @@ export function singularities(t, {map = 'area', iterations = 50, reach = 8, lamb
     if (late()) { reason = 'time'; break; }
     front = next;
   }
-  const old = aged && mergeLines(seg, ages, t.k === 1);
-  return {paths: aged === 'only' ? plain(old) : mergeLines(seg, meta, t.k === 1), ...(aged && {aged: old}), done, segments: meta.length, reason};
+  const join = merge ? mergeLines : pieces, old = aged && join(seg, ages, t.k === 1);
+  return {paths: aged === 'only' ? plain(old) : join(seg, meta, t.k === 1), ...(aged && {aged: old}), done, segments: meta.length, reason};
 }
 
+/* The pieces as they are, in the form that mergeLines returns. On the sphere, a long arc is cut: its ends alone do not say
+   well enough where it runs. */
+function pieces(seg, meta, sphere) {
+  if (!sphere) return {pts: Float64Array.from(seg), start: Uint32Array.from({length: meta.length + 1}, (_, i) => 2 * i), pen: Uint16Array.from(meta)};
+  const pts = [], start = [0];
+  for (let s = 0; s < seg.length; s += 6) {
+    const p = unit([seg[s], seg[s + 1], seg[s + 2]]), q = unit([seg[s + 3], seg[s + 4], seg[s + 5]]);
+    pts.push(...p);
+    if (dot(p, q) < 0) pts.push(...unit([p[0] + q[0], p[1] + q[1], p[2] + q[2]]));
+    pts.push(...q); start.push(pts.length / 3);
+  }
+  return {pts: Float64Array.from(pts), start: Uint32Array.from(start), pen: Uint16Array.from(meta)};
+}
 const plain = aged => ({...aged, pen: aged.pen.map(c => c % 4)});   // a web by age, with just the pens
 
 /* The web of the map and that of its inverse, which goes round the table the other way, in one. Each is the mirror image
@@ -161,7 +176,7 @@ export function bothWays(geometry, verts, shift, options) {
   const all = {done: Math.min(a.done, b.done), segments: a.segments + b.segments, reason: a.done <= b.done ? a.reason || b.reason : b.reason};
   const join = key => {
     const p = a[key], q = b[key], m = p.pts.length;
-    if (options.map === 'length') {
+    if (options.map === 'length' || options.merge === false) {
       const pts = new Float64Array(m + q.pts.length);
       pts.set(p.pts); pts.set(q.pts, m);
       return {pts, start: Uint32Array.from([...p.start, ...q.start.slice(1).map(s => s + m / 3)]), pen: Uint16Array.from([...p.pen, ...q.pen])};

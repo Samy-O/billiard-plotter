@@ -18,5 +18,7 @@
 ## General
 
 - [x] **Copy a link to the current table.** The *Share* button (`js/share.js`).
-- [ ] **Optimise performance.** Heavy webs drop steps in psychedelic mode to keep moving, and Kaleidoscope computes the web twice.
+- [x] **Make psychedelic mode faster.** Pieces on one line are no longer merged while the table moves: that took about 85 % of the time.
+- [ ] **Look further into the speed changes of psychedelic mode.** The result is not fully satisfactory yet. Known side effects: overlapping lines of different pens look bolder while moving (mostly in Kaleidoscope), the amount of infill below 100 % differs a little between moving and still, the moving web is less sharp on high-resolution screens (1.5x at most), and heavy or filled webs still drop steps.
+- [ ] **Speed up the merge (`mergeLines`).** It still takes about a third of a second for a heavy web, in still views, while dragging and in Plot mode.
 - [ ] **Refresh the presets.** Remove the boring ones, find new cool ones (`EXAMPLES` in `js/state.js`).
