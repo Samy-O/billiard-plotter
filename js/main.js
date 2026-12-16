@@ -7,6 +7,8 @@ import {mulberry32} from './font.js';
 import {PATTERNS, mirrorAxis, sway} from './drift.js';
 import {STEP, METHODS, ranges, scaled, validTable, moveOne, moveAll} from './corners.js';
 import {makeCornerPad} from './corner-pad.js';
+import {PALETTES, rings} from './trippy.js';
+import {readLink, writeLink} from './share.js';
 import {buildLabel, labelBand} from './label.js';
 import {buildSvg} from './svg.js';
 import {hexRgb, mixHex} from './color.js';
@@ -62,13 +64,14 @@ function compute(quick = false) {
 /* ---------- Psychedelic mode: the corners sway, and the web is computed again for every frame ----------
    rest: the corners at rest; state.verts: where they are now. A frame is shown when its web is ready, so table and web
    always match. The clock runs in real time, so a slow web gives fewer frames, not slower motion; when there are too
-   few, the number of steps drawn goes down. Plot mode holds the table as it is at that moment, with all the steps. */
-let rest = [], driftT = 0, driftJob = null, driftLast = 0, driftDepth = 0, driftFrame = 0, driftShown = 0, driftGap = 0;
+   few, the number of steps drawn goes down. Plot mode holds the table as it is at that moment, with all the steps.
+   driftHeld: the time of the table on screen, a little behind the clock. */
+let rest = [], driftT = 0, driftHeld = 0, driftJob = null, driftLast = 0, driftDepth = 0, driftFrame = 0, driftShown = 0, driftGap = 0;
 const drifting = () => state.drift && state.mode === 'view';
 const swayed = () => state.drift ? sway(rest, driftT, state.driftAmount, state.geometry === 'hyperbolic', state.driftPattern) : rest.map(p => [...p]);
 function driftRestart() {   // a setting changed: show the current table now, and find the right depth again
   clearTimeout(restTimer); latest.web = ++jobId; waiting.web = null; driftJob = {id: 0}; plotted = null;
-  state.verts = swayed(); table = makeTable(state.geometry, state.verts); updateOrbit();
+  state.verts = swayed(); driftHeld = driftT; table = makeTable(state.geometry, state.verts); updateOrbit();
   driftDepth = state.iterations; driftShown = driftGap = 0; notice('');
   if (!driftFrame) { driftLast = performance.now(); driftFrame = requestAnimationFrame(driftTick); }
 }
@@ -79,12 +82,12 @@ function driftTick(now) {
   if (!busy && !waiting.web) {
     const verts = swayed();
     post({kind: 'web', geometry: state.geometry, verts, options: {...webOptions(), iterations: driftDepth, limit: 150000, budget: 600}});
-    driftJob = {id: latest.web, verts};
+    driftJob = {id: latest.web, verts, t: driftT};
   }
   driftFrame = requestAnimationFrame(driftTick);
 }
 function driftShow() {
-  state.verts = driftJob.verts; table = makeTable(state.geometry, state.verts); updateOrbit();
+  state.verts = driftJob.verts; driftHeld = driftJob.t; table = makeTable(state.geometry, state.verts); updateOrbit();
   const now = performance.now(), gap = Math.min(now - driftShown, 500);
   if (driftShown) driftGap = driftGap ? driftGap * .8 + gap * .2 : gap;
   driftShown = now;
@@ -93,7 +96,7 @@ function driftShow() {
 }
 function setDrift(on) {
   state.drift = on; driftT = 0; $('driftOpts').hidden = !on;
-  state.verts = swayed(); compute();   // off: back to the table at rest
+  state.verts = swayed(); driftHeld = driftT; compute();   // off: back to the table at rest
 }
 
 /* ---------- Table ---------- */
@@ -110,7 +113,7 @@ function setBase(pts, keep) {
   state.corners = keep && state.corners.length === pts.length ? moveAll(state.geometry, base, state.corners) : pts.map(() => 1);
   placeCorners(); buildCornerControls();
 }
-function placeCorners() { rest = scaled(base, state.corners); state.verts = swayed(); }
+function placeCorners() { rest = scaled(base, state.corners); state.verts = swayed(); driftHeld = driftT; }
 function setCorners(f) { state.corners = f; edited(); placeCorners(); compute(true); syncExample(); syncTiling(); }
 function cornerText(p) {   // true distance from the origin, in table radii or units of curvature
   const d = Math.hypot(p[0], p[1]);
@@ -172,21 +175,33 @@ const tablePaths = () => ({pts: [...state.verts, state.verts[0]].flatMap(p => [p
 const onScreen = (v, V) => { const P = project(proj(), ...V); return [v.ox + (P[0] - v.x) * v.s, v.oy - (P[1] - v.y) * v.s]; };
 function trace(ctx, xy) { ctx.moveTo(xy[0], xy[1]); for (let i = 2; i < xy.length; i += 2) ctx.lineTo(xy[i], xy[i + 1]); }
 
+/* The colours of psychedelic mode, one gradient per pen, or null when the pens keep their own. On screen only: a pen has
+   one colour. */
+function flowing(ctx, v) {
+  if (!drifting() || state.driftColors === 'pens') return null;
+  const at = state.verts.map(p => onScreen(v, [p[0], p[1], 1])), x = at.reduce((s, p) => s + p[0], 0) / at.length, y = at.reduce((s, p) => s + p[1], 0) / at.length;
+  const R = Math.hypot(Math.max(x, v.w - x), Math.max(y, v.h - y));
+  return Array.from({length: state.pens}, (_, i) => {
+    const g = ctx.createRadialGradient(x, y, 0, x, y, R);
+    for (const [r, c] of rings(state.driftColors, {R, unit: v.s, t: driftT, shift: i / state.pens, bg: state.bgColor})) g.addColorStop(r, c);
+    return g;
+  });
+}
 /* Everything that both modes draw live; v maps model to output units, tol and width are in those units. */
 function drawScene(ctx, v, width, tol) {
-  const P = proj();
+  const P = proj(), colors = flowing(ctx, v) || state.colors;
   ctx.lineJoin = ctx.lineCap = 'round'; ctx.lineWidth = width;
-  if (hasDisk(P)) { ctx.strokeStyle = state.colors[0]; ctx.beginPath(); ctx.arc(v.ox - v.x * v.s, v.oy + v.y * v.s, v.s, 0, 7); ctx.stroke(); }
+  if (hasDisk(P)) { ctx.strokeStyle = colors[0]; ctx.beginPath(); ctx.arc(v.ox - v.x * v.s, v.oy + v.y * v.s, v.s, 0, 7); ctx.stroke(); }
   if (web) {
     const by = new Map(), {fade} = web;                                // lines by pen, and by how faint they are in 24 grades
     flatten(fade ? {...web, pen: web.pen.map((p, i) => p + 4 * Math.round((255 - fade[i]) / 255 * 24))} : web, P, v, tol, (xy, k) => { if (!by.has(k)) by.set(k, new Path2D()); trace(by.get(k), xy); });
-    for (const k of [...by.keys()].sort((a, b) => b % 4 - a % 4 || b - a)) { ctx.strokeStyle = state.colors[k % 4]; ctx.globalAlpha = 1 - (k >> 2) / 24; ctx.stroke(by.get(k)); }
+    for (const k of [...by.keys()].sort((a, b) => b % 4 - a % 4 || b - a)) { ctx.strokeStyle = colors[k % 4]; ctx.globalAlpha = 1 - (k >> 2) / 24; ctx.stroke(by.get(k)); }
     ctx.globalAlpha = 1;
   }
   if (state.table) {
     ctx.beginPath(); flatten(tablePaths(), P, v, tol, xy => trace(ctx, xy));
-    ctx.strokeStyle = state.colors[0];
-    if (state.mode === 'view') { ctx.fillStyle = state.colors[0]; ctx.globalAlpha = .12; ctx.fill(); ctx.globalAlpha = 1; ctx.lineWidth = width * 1.6; }
+    ctx.strokeStyle = colors[0];
+    if (state.mode === 'view') { ctx.fillStyle = colors[0]; ctx.globalAlpha = .12; ctx.fill(); ctx.globalAlpha = 1; ctx.lineWidth = width * 1.6; }
     ctx.stroke(); ctx.lineWidth = width;
   }
   if (orbitInfo) {
@@ -349,6 +364,10 @@ function buildControls() {
   options($('split'), [['age', 'Early to late steps'], ['alternate', 'Alternating steps'], ['side', 'Side of the table']]);
   options($('paper'), Object.entries(PAPERS).map(([k, s]) => [k, `${k} · ${s[0]} × ${s[1]} mm`]));
 
+  for (const k of ['paper', 'orient', 'frame', 'labelFont', 'labelPos']) $(k).value = state[k];
+  for (const k of ['labelOn', 'bgSvg']) $(k).checked = state[k];
+  $('labelOpts').hidden = !state.labelOn; $('driftOpts').hidden = !state.drift;
+
   onSelect('example', k => { if (EXAMPLES[k]) { applyExample(k); buildVerts(); placeStart(); resetView(EXAMPLES[k].span); compute(); } });
   onSelect('geometry', g => {
     state.geometry = g; edited(); if (g !== 'flat') state.map = 'area';
@@ -391,6 +410,8 @@ function buildControls() {
   ctl.drift = addCheck($('driftHead'), {id: 'drift', label: 'Let the table move', tip: 'The corners move slowly around their places, and the web follows. The eye button hides the controls.', checked: state.drift, onChange: setDrift});
   options($('driftPattern'), PATTERNS); $('driftPattern').value = state.driftPattern;
   $('driftPattern').addEventListener('change', e => { state.driftPattern = e.target.value; setDrift(state.drift); });   // starts again from rest
+  options($('driftColors'), [...Object.entries(PALETTES).map(([k, p]) => [k, p.name]), ['pens', 'Pen colours']]); $('driftColors').value = state.driftColors;
+  $('driftColors').addEventListener('change', e => { state.driftColors = e.target.value; redraw(); });
   slider('driftAmount', 'driftCtl', {label: 'Amount', min: .01, max: 1, step: .01, fmt: v => Math.round(v * 100) + ' %', tip: 'How far the corners move from their places. The table always stays convex.', onInput: v => { state.driftAmount = v; }});
   slider('driftSpeed', 'driftCtl', {label: 'Speed', min: .1, max: 5, step: .05, log: true, fmt: v => v.toFixed(2) + 'x', tip: 'At 1x a full movement takes 14 to 30 seconds.', onInput: v => { state.driftSpeed = v; }});
 
@@ -399,7 +420,7 @@ function buildControls() {
   slider('orbitSteps', 'orbitCtl', {label: 'Orbit steps', min: 1, max: 20000, log: true, step: 1, round: Math.round, onInput: orb('orbitSteps')});
   slider('connect', 'orbitCtl', {label: 'Connect every', min: 0, max: 12, step: 1, fmt: v => v ? String(v) : 'dots', tip: 'Join each point to the one this many steps later. 0 draws dots only.', onInput: orb('connect')});
 
-  ctl.zoom = addSlider($('viewCtl'), {id: 'zoom', label: 'Zoom', min: .2, max: 400, log: true, value: 1, fmt: v => v.toFixed(v < 10 ? 2 : 0) + 'x', tip: 'Scroll or pinch on the drawing to zoom there; drag to move. The page shows the same view.', onInput: v => { state.view.span = HOME[proj()] / v; redraw(); if (state.mode === 'plot') requestPlot(250); }});
+  ctl.zoom = addSlider($('viewCtl'), {id: 'zoom', label: 'Zoom', min: .2, max: 400, log: true, value: zoomOf(), fmt: v => v.toFixed(v < 10 ? 2 : 0) + 'x', tip: 'Scroll or pinch on the drawing to zoom there; drag to move. The page shows the same view.', onInput: v => { state.view.span = HOME[proj()] / v; redraw(); if (state.mode === 'plot') requestPlot(250); }});
   slider('width', 'viewCtl', {label: 'Line width on screen', min: .3, max: 4, step: .1, unit: ' px', onInput: v => { state.width = v; redraw(); }});
   ctl.handles = addCheck($('viewCtl'), {id: 'handles', label: 'Corner circles', tip: 'The circles to drag the corners of the table by. Without them the corners are locked. They are never part of the plot.', checked: state.handles, onChange: v => { state.handles = v; redraw(); }});
 
@@ -495,6 +516,20 @@ $('copy').addEventListener('click', async () => {
   try { await navigator.clipboard.writeText(svg()); say('SVG copied. Paste it into a .svg file.'); } catch { say('The browser blocked the copy. Use Download SVG instead.'); }
 });
 
+/* ---------- Share: a link with all the settings ---------- */
+let shareTimer = 0;
+$('share').addEventListener('click', async () => {
+  const url = location.href.split('#')[0] + '#' + writeLink(state, base, driftHeld), tell = msg => { $('shareInfo').textContent = msg; clearTimeout(shareTimer); shareTimer = setTimeout(() => { $('shareInfo').textContent = ''; }, 4000); };
+  try { await navigator.clipboard.writeText(url); tell('Link copied. It opens this drawing with all its settings.'); } catch { prompt('The browser blocked the copy. Copy this link:', url); }
+});
+function openLink() {   // before the controls are built: they take their values from the state
+  const link = readLink(location.hash);
+  if (!link) { buildVerts(); return; }
+  Object.assign(state, link.settings); driftT = link.driftT;
+  if (link.base) setBase(link.base, true); else buildVerts(true);
+}
+addEventListener('hashchange', () => location.reload());   // another link pasted in the same tab
+
 /* ---------- Theme: the whole interface follows the first pen and the background ---------- */
 function applyTheme() {
   const bg = state.bgColor, fg = state.colors[0], st = document.documentElement.style;
@@ -523,7 +558,7 @@ $('uiToggle').addEventListener('click', () => {
 });
 
 /* ---------- Start ---------- */
-applyTheme(); buildVerts(); buildControls();
+openLink(); applyTheme(); buildControls();
 document.querySelectorAll('select').forEach(enhanceSelect);
 syncControls(); wireCanvas($('cvView')); wireCanvas($('cvPlot')); wireAbout();
 setMode(state.mode); compute();

@@ -59,7 +59,7 @@
     <section data-sec="drift">
       <h2>Psychedelic mode</h2>
       <div id="driftHead"></div>
-      <div id="driftOpts" hidden><div class="row field"><label for="driftPattern">Pattern</label><select id="driftPattern"></select></div><div id="driftCtl"></div><p class="hint" id="driftInfo"></p></div>
+      <div id="driftOpts" hidden><div class="row field"><label for="driftPattern">Pattern</label><select id="driftPattern"></select></div><div class="row field"><label for="driftColors">Colours</label><select id="driftColors"></select></div><div id="driftCtl"></div><p class="hint" id="driftInfo"></p></div>
     </section>
     <section data-sec="orbit">
       <h2>Orbit</h2>
@@ -118,7 +118,9 @@
       <div class="btnrow">
         <button type="button" id="shuffle">Shuffle</button>
         <button type="button" id="reset">Reset</button>
+        <button type="button" id="share" title="Copy a link to this drawing, with all its settings">Share</button>
       </div>
+      <p class="hint" id="shareInfo" role="status" aria-live="polite"></p>
     </section>
     </div>
   </aside>

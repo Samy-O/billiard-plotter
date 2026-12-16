@@ -3,7 +3,7 @@
 ## Psychedelic mode
 
 - [ ] **Sync movements to music.** Drive the corners from a frequency analyser or something similar (Web Audio has an `AnalyserNode`), from the microphone or an audio file.
-- [ ] **Add a trippy colour scheme.** Colours for psychedelic mode.
+- [x] **Add a trippy colour scheme.** Rings of colour that flow outwards from the table, in four palettes (`js/trippy.js`).
 
 ## Table infill
 
@@ -17,6 +17,6 @@
 
 ## General
 
-- [ ] **Copy a link to the current table.** One button copies a URL that holds every parameter, so a drawing can be stored, shared and opened again exactly as it was.
+- [x] **Copy a link to the current table.** The *Share* button (`js/share.js`).
 - [ ] **Optimise performance.** Heavy webs drop steps in psychedelic mode to keep moving, and Kaleidoscope computes the web twice.
 - [ ] **Refresh the presets.** Remove the boring ones, find new cool ones (`EXAMPLES` in `js/state.js`).
