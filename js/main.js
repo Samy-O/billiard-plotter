@@ -46,7 +46,7 @@ worker.onmessage = ({data: r}) => {
 };
 worker.onerror = e => { busy = false; $('busy').hidden = true; notice('The computation failed to start: ' + (e.message || 'is the page served over http?')); };
 
-const webOptions = () => ({map: state.map, iterations: state.iterations, reach: state.reach, lambda: lambda(), pens: state.pens, split: state.split, both: state.drift && state.driftPattern === 'kaleidoscope' ? mirrorAxis(rest).shift : -1, fill: state.fill ? state.fillDensity : 0, soft: drifting()});
+const webOptions = () => ({map: state.map, iterations: state.iterations, reach: state.reach, lambda: lambda(), pens: state.pens, split: state.split, both: state.drift && state.driftPattern === 'kaleidoscope' ? mirrorAxis(rest).shift : -1, fill: state.fill ? state.fillDensity : 0, soft: drifting(), merge: !drifting()});
 
 /* A quick, shorter run while something is being dragged; the full one when it rests. */
 let restTimer = 0;
@@ -191,21 +191,26 @@ function flowing(ctx, v) {
 }
 /* The rings go on through the controls. These are drawn in white (black on a light background), and a canvas on top, filled
    with the same gradient, blends with "darken" ("lighten"): white becomes the colour above it, the background stays. */
-let tinted = false;
+const TINT = 8;                                                          // that canvas is small, and stretched: the colours are smooth
+let tinted = false, tintClip = '';
 function tintPanel() {
   const cv = $('tint'), on = trippy() && !!screen;
   if (on !== tinted) { tinted = on; applyTheme(); }
   cv.hidden = !on;
   if (!on) return;
   const panel = document.querySelector('.panel'), w = panel.offsetWidth, h = panel.offsetHeight, box = panel.getBoundingClientRect(), from = $('cvView').getBoundingClientRect();
-  if (cv.width !== w || cv.height !== h) { cv.width = w; cv.height = h; }
+  const W = Math.ceil(w / TINT), H = Math.ceil(h / TINT);
+  if (cv.width !== W || cv.height !== H) { cv.width = W; cv.height = H; }
   for (const [k, v] of [['left', panel.offsetLeft], ['top', panel.offsetTop], ['width', w], ['height', h]]) cv.style[k] = v + 'px';
   cv.style.mixBlendMode = isLight(state.bgColor) ? 'lighten' : 'darken';
   const [mx, my] = middle(screen), look = {unit: screen.s, t: driftT, bg: state.bgColor}, x = from.left + mx - box.left, y = from.top + my - box.top, R = Math.hypot(Math.max(Math.abs(x), Math.abs(w - x)), Math.max(Math.abs(y), Math.abs(h - y)));
   const ctx = cv.getContext('2d'), g = ctx.createRadialGradient(x, y, 0, x, y, R);
   for (const [r, c] of rings(state.driftColors, {R, ...look})) g.addColorStop(r, clearOf(c, state.bgColor));
-  ctx.clearRect(0, 0, w, h); ctx.fillStyle = g; ctx.fillRect(0, 0, w, h);
-  for (const s of panel.querySelectorAll('.cpSw')) { const q = s.getBoundingClientRect(); ctx.clearRect(q.left - box.left, q.top - box.top, q.width, q.height); }   // the swatches show their true colour
+  ctx.setTransform(W / w, 0, 0, H / h, 0, 0); ctx.fillStyle = g; ctx.fillRect(0, 0, w, h);
+  let holes = '';                                                          // the swatches show their true colour
+  for (const s of panel.querySelectorAll('.cpSw')) { const q = s.getBoundingClientRect(); if (q.width) holes += `M${q.left - box.left} ${q.top - box.top}h${q.width}v${q.height}h${-q.width}z`; }
+  const clip = holes && `path(evenodd, "M0 0h${w}v${h}h${-w}z${holes}")`;
+  if (clip !== tintClip) { tintClip = clip; cv.style.clipPath = clip; }
   const eye = $('uiToggle'), e = eye.getBoundingClientRect();              // out on the canvas: one colour is enough
   inkOn(eye, ringAt(state.driftColors, Math.hypot(e.left + e.width / 2 - from.left - mx, e.top + e.height / 2 - from.top - my), look));
 }
@@ -232,7 +237,7 @@ function drawScene(ctx, v, width, tol) {
     for (const d of orbitInfo.dots) { if (P === 'ortho' && d[2] < 0) continue; const [x, y] = onScreen(v, d); ctx.beginPath(); ctx.arc(x, y, state.mode === 'view' ? width * 1.3 : width / 2, 0, 7); ctx.fill(); }
   }
 }
-function sizeCanvas(cv, w, h) { const d = devicePixelRatio || 1, W = Math.round(w * d), H = Math.round(h * d); if (cv.width !== W || cv.height !== H) { cv.width = W; cv.height = H; } return d; }
+function sizeCanvas(cv, w, h) { const d = Math.min(devicePixelRatio || 1, drifting() ? 1.5 : Infinity), W = Math.round(w * d), H = Math.round(h * d); if (cv.width !== W || cv.height !== H) { cv.width = W; cv.height = H; } return d; }
 
 let screen = null;   // the view transform of the canvas on show, in CSS pixels
 function drawView() {
