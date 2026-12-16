@@ -109,19 +109,21 @@ function tooShort(t, p, q) {
 /* Returns {paths, done, segments, reason}. paths: {pts: Float64Array of 3-vectors, start: Uint32Array, the index of each
    path's first point plus one final end, pen: Uint8Array}; the points of a path are joined by geodesics.
    done: generations finished; fewer than asked when the segment limit or the time budget (ms) stops the run, with the
-   reason 'limit' or 'time'. reach: radius that the flat web must cover. */
-export function singularities(t, {map = 'area', iterations = 50, reach = 8, lambda = 1, pens = 1, split = 'age', limit = 400000, budget = 8000} = {}) {
+   reason 'limit' or 'time'. reach: radius that the flat web must cover. aged: also return the web cut up by age, as
+   `aged`: paths whose pen is 4 * the step they come from + their pen. Where steps overlap, the earliest counts.
+   aged 'only': saves time, `paths` is then that web too, in more pieces than needed but with the same lines. */
+export function singularities(t, {map = 'area', iterations = 50, reach = 8, lambda = 1, pens = 1, split = 'age', limit = 400000, budget = 8000, aged = false} = {}) {
   if (map === 'length' && t.k) throw new Error('The length map is only available in flat geometry');
   const t0 = performance.now(), late = () => performance.now() - t0 > budget;
   const far = lambda < 1 ? Math.max(200, 4 * reach) : 2.5 * reach + 2, prune = t.k === 0 && lambda === 1 ? far : Infinity;
   const penOf = (gen, side) => pens < 2 ? 0 : split === 'side' ? side % pens : split === 'alternate' ? gen % pens
     : Math.min(pens - 1, Math.floor(pens * Math.sqrt(gen / (iterations + 1))));
-  if (map === 'length') return lengthWeb(t, {iterations, far, penOf, limit, late});
+  if (map === 'length') return lengthWeb(t, {iterations, far, penOf, limit, late, aged});
 
-  const seg = [], meta = [];                                          // 6 numbers per segment, and its pen
+  const seg = [], meta = [], ages = [];                               // 6 numbers per segment, its pen, and 4 * step + pen
   let front = firstRays(t, far).map(([p, q], side) => ({p, q, side})), done = 0, reason = '';
   outer: for (let gen = 0; ; gen++) {
-    for (const {p, q, side} of front) { seg.push(p[0], p[1], p[2], q[0], q[1], q[2]); meta.push(penOf(gen, side)); }
+    for (const {p, q, side} of front) { seg.push(p[0], p[1], p[2], q[0], q[1], q[2]); meta.push(penOf(gen, side)); if (aged) ages.push(4 * gen + penOf(gen, side)); }
     done = gen;
     if (gen >= iterations || !front.length) { done = iterations; break; }
     const next = [];
@@ -142,8 +144,11 @@ export function singularities(t, {map = 'area', iterations = 50, reach = 8, lamb
     if (late()) { reason = 'time'; break; }
     front = next;
   }
-  return {paths: mergeLines(seg, meta, pens, t.k === 1), done, segments: meta.length, reason};
+  const old = aged && mergeLines(seg, ages, t.k === 1);
+  return {paths: aged === 'only' ? plain(old) : mergeLines(seg, meta, t.k === 1), ...(aged && {aged: old}), done, segments: meta.length, reason};
 }
+
+const plain = aged => ({...aged, pen: aged.pen.map(c => c % 4)});   // a web by age, with just the pens
 
 /* The web of the map and that of its inverse, which goes round the table the other way, in one. Each is the mirror image
    of the other on the mirrored table, so a table with a mirror axis gets a web with the same axis: one direction alone
@@ -152,27 +157,32 @@ export function bothWays(geometry, verts, shift, options) {
   const n = verts.length, half = {...options, limit: (options.limit || 400000) / 2, budget: (options.budget || 8000) / 2};
   const a = singularities(makeTable(geometry, verts), half);
   const b = singularities(makeTable(geometry, verts.map((_, i) => { const [x, y] = verts[(shift - i + n) % n]; return [-x, y]; })), half);
-  for (let i = 0; i < b.paths.pts.length; i += 3) b.paths.pts[i] *= -1;
+  for (const p of new Set([b.paths.pts, b.aged?.pts])) if (p) for (let i = 0; i < p.length; i += 3) p[i] *= -1;
   const all = {done: Math.min(a.done, b.done), segments: a.segments + b.segments, reason: a.done <= b.done ? a.reason || b.reason : b.reason};
-  if (options.map === 'length') {
-    const p = a.paths, q = b.paths, m = p.pts.length, pts = new Float64Array(m + q.pts.length);
-    pts.set(p.pts); pts.set(q.pts, m);
-    return {...all, paths: {pts, start: Uint32Array.from([...p.start, ...q.start.slice(1).map(s => s + m / 3)]), pen: Uint8Array.from([...p.pen, ...q.pen])}};
-  }
-  const seg = [], meta = [];                                          // many lines are in both: merge again
-  for (const {pts, start, pen} of [a.paths, b.paths]) for (let p = 0; p < pen.length; p++) for (let i = start[p] + 1; i < start[p + 1]; i++) {
-    for (let j = 3 * i - 3; j < 3 * i + 3; j++) seg.push(pts[j]);
-    meta.push(pen[p]);
-  }
-  return {...all, paths: mergeLines(seg, meta, options.pens || 1, geometry === 'spherical')};
+  const join = key => {
+    const p = a[key], q = b[key], m = p.pts.length;
+    if (options.map === 'length') {
+      const pts = new Float64Array(m + q.pts.length);
+      pts.set(p.pts); pts.set(q.pts, m);
+      return {pts, start: Uint32Array.from([...p.start, ...q.start.slice(1).map(s => s + m / 3)]), pen: Uint16Array.from([...p.pen, ...q.pen])};
+    }
+    const seg = [], meta = [];                                        // many lines are in both: merge again
+    for (const {pts, start, pen} of [p, q]) for (let i = 0; i < pen.length; i++) for (let j = start[i] + 1; j < start[i + 1]; j++) {
+      for (let k = 3 * j - 3; k < 3 * j + 3; k++) seg.push(pts[k]);
+      meta.push(pen[i]);
+    }
+    return mergeLines(seg, meta, geometry === 'spherical');
+  };
+  const old = options.aged && join('aged');
+  return {...all, paths: options.aged === 'only' ? plain(old) : join('paths'), ...(options.aged && {aged: old})};
 }
 
 /* The length map bends lines, so each generation is a set of polylines, refined where the map bends them. */
-function lengthWeb(t, {iterations, far, penOf, limit, late}) {
-  const pts = [], start = [0], pen = [];
+function lengthWeb(t, {iterations, far, penOf, limit, late, aged}) {
+  const pts = [], start = [0], pen = [], ages = [];
   let front = firstRays(t, far).map((xy, side) => ({xy, side})), done = 0, reason = '';
   outer: for (let gen = 0; ; gen++) {
-    for (const l of front) { for (const p of l.xy) pts.push(p[0], p[1], 1); start.push(pts.length / 3); pen.push(penOf(gen, l.side)); }
+    for (const l of front) { for (const p of l.xy) pts.push(p[0], p[1], 1); start.push(pts.length / 3); pen.push(penOf(gen, l.side)); ages.push(4 * gen + penOf(gen, l.side)); }
     done = gen;
     if (gen >= iterations || !front.length) { done = iterations; break; }
     const next = [];
@@ -209,7 +219,8 @@ function lengthWeb(t, {iterations, far, penOf, limit, late}) {
     if (pts.length / 3 + made > limit) { reason = 'limit'; break; }
     front = next;
   }
-  return {paths: {pts: Float64Array.from(pts), start: Uint32Array.from(start), pen: Uint8Array.from(pen)}, done, segments: pts.length / 3 - pen.length, reason};
+  const paths = {pts: Float64Array.from(pts), start: Uint32Array.from(start), pen: Uint8Array.from(pen)};
+  return {paths, ...(aged && {aged: {...paths, pen: Uint16Array.from(ages)}}), done, segments: pts.length / 3 - pen.length, reason};
 }
 function refine(f, a, fa, b, fb, out, depth) {
   const m = (a + b) / 2, fm = depth < 10 ? f(m) : null;
@@ -235,7 +246,7 @@ function thin(p, tol) {   // drop points that lie on the line between their neig
 /* ---------- Merge ---------- */
 /* Pieces of the web often lie along the same line, end to end or on top of each other. Group them by line, then cut
    each line into stretches, so that every stretch is drawn once (by the lowest pen that wants it), as long as possible. */
-export function mergeLines(seg, meta, pens, sphere) {
+export function mergeLines(seg, meta, sphere) {
   const Q = 1e6, lines = new Map(), list = [], key = (a, b, c) => a + ',' + b + ',' + c;
   const find = N => {   // rounding may put one line's normal in a neighbouring cell: look there too when close to the border
     const c = N.map(v => v * Q), r = c.map(Math.round), alt = c.map((v, i) => { const f = v - r[i]; return f > .4 ? r[i] + 1 : f < -.4 ? r[i] - 1 : r[i]; });
@@ -263,7 +274,7 @@ export function mergeLines(seg, meta, pens, sphere) {
     if (sphere && b - a > Math.PI) line.iv.push([b, Math.PI, meta[s]], [-Math.PI, a, meta[s]]);
     else line.iv.push([a, b, meta[s]]);
   }
-  const pts = [], start = [0], pen = [], TOL = 1e-7, MAXARC = sphere ? Math.PI / 2 : Math.PI, open = new Int32Array(Math.max(1, pens));
+  const pts = [], start = [0], pen = [], TOL = 1e-7, MAXARC = sphere ? Math.PI / 2 : Math.PI, open = [];
   const add = (l, a, b, c) => {
     const m = Math.max(1, Math.ceil((b - a) / MAXARC));
     for (let i = 0; i <= m; i++) { const x = a + (b - a) * i / m, cs = Math.cos(x), sn = Math.sin(x); pts.push(cs * l.u[0] + sn * l.w[0], cs * l.u[1] + sn * l.w[1], cs * l.u[2] + sn * l.w[2]); }
@@ -273,15 +284,16 @@ export function mergeLines(seg, meta, pens, sphere) {
     const ev = [];
     for (const [a, b, c] of l.iv) ev.push([a, 1, c], [b, -1, c]);
     ev.sort((x, y) => Math.abs(x[0] - y[0]) < TOL ? y[1] - x[1] : x[0] - y[0]);   // open before closing, to bridge rounding gaps
-    open.fill(0);
+    open.length = 0;
     let cur = -1, from = 0;
     for (const [x, d, c] of ev) {
-      open[c] += d;
-      const top = open.findIndex(v => v > 0);
+      if (d > 0) open.push(c); else { const i = open.indexOf(c); open[i] = open[open.length - 1]; open.pop(); }
+      let top = -1;
+      for (const v of open) if (top < 0 || v < top) top = v;
       if (top === cur) continue;
       if (cur >= 0 && x - from > 2 * TOL) add(l, from, x, cur);
       from = x; cur = top;
     }
   }
-  return {pts: Float64Array.from(pts), start: Uint32Array.from(start), pen: Uint8Array.from(pen)};
+  return {pts: Float64Array.from(pts), start: Uint32Array.from(start), pen: Uint16Array.from(pen)};
 }

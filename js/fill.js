@@ -33,14 +33,46 @@ export function mirror(t) {
 }
 
 /* paths: the web. Returns the web and its image together, each line with the same pen as its image.
-   density: the share of the image's ink to keep. The shortest lines go first: the fine detail and the crowd at the centre. */
-export function fillTable(t, paths, density = 1) {
-  const image = mirror(t), {pts, start, pen} = paths;
+   density: the share of the image's ink to keep, below 1 only with `aged`, the same web by age (see engine.js). The lines
+   of the first steps stay. The age of a line does not change when the table moves, unlike its length: pieces on one line
+   join and part all the time. So nothing blinks in a moving table.
+   moving: an object to keep from frame to frame while the table moves. The last steps kept are then faint, more so the
+   later, instead of there or not, and the limit follows slowly when the amount of ink jumps. The result then has `fade`, one number per line, 0 to 255 (solid). */
+export function fillTable(t, paths, density = 1, aged = null, moving = null) {
+  const thin = density < 1 && aged, from = image(t, thin ? aged : paths), n = from.pen.length;
+  const solid = thin ? bySteps(from, density, moving) : from.lens.map(() => 255), starts = [...paths.start], pens = [...paths.pen], fade = pens.map(() => 255);
+  let size = paths.pts.length;
+  for (let i = 0; i < n; i++) if (solid[i]) size += from.ends[i] - (from.ends[i - 1] || 0);
+  const all = new Float64Array(size);
+  let at = paths.pts.length;
+  all.set(paths.pts);
+  for (let i = 0; i < n; i++) if (solid[i]) {
+    for (let j = from.ends[i - 1] || 0; j < from.ends[i]; j++) all[at++] = from.out[j];
+    starts.push(at / 3); pens.push(thin ? from.pen[i] % 4 : from.pen[i]); fade.push(solid[i]);
+  }
+  return {pts: all, start: Uint32Array.from(starts), pen: Uint8Array.from(pens), ...(thin && moving && {fade: Uint8Array.from(fade)})};
+}
+/* How solid each line is. Whole steps stay, up to the one where the share of the ink is reached. Moving: over a few steps
+   around that one, down from 255 to 0. */
+function bySteps({pen, lens}, density, moving) {
+  const ink = [];
+  let total = 0;
+  for (let i = 0; i < pen.length; i++) { const g = pen[i] >> 2; ink[g] = (ink[g] || 0) + lens[i]; total += lens[i]; }
+  let last = 0, sum = 0;                                               // a step, with a fraction
+  for (; last < ink.length && sum + (ink[last] || 0) < density * total; last++) sum += ink[last] || 0;
+  const part = last < ink.length ? (density * total - sum) / ink[last] : 0;
+  if (!moving) return Array.from(pen, c => (c >> 2) <= Math.max(0, part < .5 ? last - 1 : last) ? 255 : 0);
+  const goal = last + part, mid = moving.step = moving.step === undefined ? goal : moving.step + (goal - moving.step) * .04, half = Math.min(2, mid);
+  return Array.from(pen, c => { const u = Math.max(0, Math.min(1, (mid + half - (c >> 2)) / (2 * half || 1))); return Math.round(255 * u * u * (3 - 2 * u)); });
+}
+/* The image of a web inside the table: {out: numbers of 3-vectors, ends: where each line ends in it, pen, lens}. */
+function image(t, paths) {
+  const inside = mirror(t), {pts, start, pen} = paths;
   const cx = t.v.reduce((s, p) => s + p[0], 0) / t.n, cy = t.v.reduce((s, p) => s + p[1], 0) / t.n;
   const walls = t.v.map(v => cross([cx, cy, 1], v)), size = Math.max(...t.v.map(v => Math.hypot(v[0] - cx, v[1] - cy)));
   const tol = 1e-4 * size, out = [], ends = [], pens = [], lens = [];
   const bend = (A, a, B, b, depth) => {
-    const M = [(A[0] + B[0]) / 2, (A[1] + B[1]) / 2, (A[2] + B[2]) / 2], m = depth < 14 ? image(M) : null;
+    const M = [(A[0] + B[0]) / 2, (A[1] + B[1]) / 2, (A[2] + B[2]) / 2], m = depth < 14 ? inside(M) : null;
     if (m) {
       const off = Math.hypot(m[0] - (a[0] + b[0]) / 2, m[1] - (a[1] + b[1]) / 2), span = Math.hypot(a[0] - b[0], a[1] - b[1]);
       if (off > tol || (depth < 2 && span > .05 * size)) { bend(A, a, M, m, depth + 1); bend(M, m, B, b, depth + 1); return; }
@@ -54,11 +86,11 @@ export function fillTable(t, paths, density = 1) {
       const A = [pts[3 * i - 3], pts[3 * i - 2], pts[3 * i - 1]], B = [pts[3 * i], pts[3 * i + 1], pts[3 * i + 2]], cuts = [0, 1];
       for (const w of walls) { const a = dot(w, A), b = dot(w, B); if (a * b < 0) cuts.push(a / (a - b)); }   // the image has a corner there
       cuts.sort((a, b) => a - b);
-      let P = A, q = image(A);
+      let P = A, q = inside(A);
       if (out.length === from) out.push(q[0], q[1], 1);
       for (const s of cuts) {
         if (!s) continue;
-        const Q = s === 1 ? B : [A[0] + s * (B[0] - A[0]), A[1] + s * (B[1] - A[1]), A[2] + s * (B[2] - A[2])], r = image(Q), k = out.length;
+        const Q = s === 1 ? B : [A[0] + s * (B[0] - A[0]), A[1] + s * (B[1] - A[1]), A[2] + s * (B[2] - A[2])], r = inside(Q), k = out.length;
         bend(P, q, Q, r, 0);
         for (let j = k; j < out.length; j += 3) len += Math.hypot(out[j] - out[j - 3], out[j + 1] - out[j - 2]);
         P = Q; q = r;
@@ -67,24 +99,5 @@ export function fillTable(t, paths, density = 1) {
     if (len < 5 * tol) { out.length = from; continue; }                // too small to see
     ends.push(out.length); pens.push(pen[p]); lens.push(len);
   }
-  const least = density < 1 ? cutoff(lens, density) : 0, keep = lens.map(l => l >= least);
-  let kept = 0;
-  ends.forEach((e, i) => { if (keep[i]) kept += e - (ends[i - 1] || 0); });
-  const all = new Float64Array(pts.length + kept), starts = [...start], allPens = [...pen];
-  let at = pts.length;
-  all.set(pts);
-  ends.forEach((e, i) => {
-    if (!keep[i]) return;
-    for (let j = ends[i - 1] || 0; j < e; j++) all[at++] = out[j];
-    starts.push(at / 3); allPens.push(pens[i]);
-  });
-  return {pts: all, start: Uint32Array.from(starts), pen: Uint8Array.from(allPens)};
-}
-/* The length from which lines stay, so that they hold this share of the ink. Lines of equal length stay or go
-   together, which keeps the symmetry of the table. */
-function cutoff(lens, density) {
-  const order = [...lens].sort((a, b) => b - a), ink = density * order.reduce((a, b) => a + b, 0);
-  let sum = 0;
-  for (const l of order) { sum += l; if (sum >= ink) return l * (1 - 1e-3); }
-  return 0;
+  return {out, ends, pen: pens, lens};
 }
