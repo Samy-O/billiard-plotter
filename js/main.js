@@ -430,7 +430,7 @@ function buildControls() {
   addCheck($('webCtl'), {id: 'fill', label: 'Fill the table', tip: 'Mirrors the web into the table: the lines go on inside, and what is far away gathers at the centre.', checked: state.fill, onChange: v => { state.fill = v; ctl.fillDensity.row.hidden = !v; if (!drifting()) compute(); }});
   slider('fillDensity', 'webCtl', {label: 'Density inside', min: .02, max: 1, step: .01, fmt: v => Math.round(v * 100) + ' %', tip: 'How much of the mirrored web to draw. The lines of the latest steps go first, so the fine detail clears and the main curves stay.', onInput: v => { state.fillDensity = v; if (!drifting()) compute(); }});
   ctl.fillDensity.row.hidden = !state.fill;
-  ctl.drift = addCheck($('driftHead'), {id: 'drift', label: 'Let the table move', tip: 'The corners move slowly around their places, and the web follows. The eye button hides the controls.', checked: state.drift, onChange: setDrift});
+  $('drift').checked = state.drift; $('drift').addEventListener('change', e => setDrift(e.target.checked));
   options($('driftPattern'), PATTERNS); $('driftPattern').value = state.driftPattern;
   $('driftPattern').addEventListener('change', e => { state.driftPattern = e.target.value; setDrift(state.drift); });   // starts again from rest
   options($('driftColors'), [...Object.entries(PALETTES).map(([k, p]) => [k, p.name]), ['pens', 'Pen colours']]); $('driftColors').value = state.driftColors;
