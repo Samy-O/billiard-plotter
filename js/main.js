@@ -7,7 +7,7 @@ import {mulberry32} from './font.js';
 import {PATTERNS, mirrorAxis, sway} from './drift.js';
 import {STEP, METHODS, ranges, scaled, validTable, moveOne, moveAll} from './corners.js';
 import {makeCornerPad} from './corner-pad.js';
-import {PALETTES, rings} from './trippy.js';
+import {PALETTES, isLight, ringAt, rings} from './trippy.js';
 import {readLink, writeLink} from './share.js';
 import {buildLabel, labelBand} from './label.js';
 import {buildSvg} from './svg.js';
@@ -168,24 +168,46 @@ function updateOrbit() {
 
 /* ---------- Drawing ---------- */
 let frame = 0;
-function redraw() { if (!frame) frame = requestAnimationFrame(() => { frame = 0; if (state.mode === 'view') drawView(); else drawPage(); followTable(); }); }
+function redraw() { if (!frame) frame = requestAnimationFrame(() => { frame = 0; if (state.mode === 'view') drawView(); else drawPage(); followTable(); tintPanel(); }); }
 let followed = null;   // the corners last shown in the polygon control: it moves in step with the drawing
 function followTable() { if (followed !== state.verts && state.cornerView === 'pad') { followed = state.verts; cornerPad.drawTable(); } }
 const tablePaths = () => ({pts: [...state.verts, state.verts[0]].flatMap(p => [p[0], p[1], 1]), start: [0, state.verts.length + 1], pen: [0]});
 const onScreen = (v, V) => { const P = project(proj(), ...V); return [v.ox + (P[0] - v.x) * v.s, v.oy - (P[1] - v.y) * v.s]; };
 function trace(ctx, xy) { ctx.moveTo(xy[0], xy[1]); for (let i = 2; i < xy.length; i += 2) ctx.lineTo(xy[i], xy[i + 1]); }
 
+const trippy = () => drifting() && state.driftColors !== 'pens';
+function middle(v) { const at = state.verts.map(p => onScreen(v, [p[0], p[1], 1])); return [0, 1].map(k => at.reduce((s, p) => s + p[k], 0) / at.length); }   // of the table
 /* The colours of psychedelic mode, one gradient per pen, or null when the pens keep their own. On screen only: a pen has
    one colour. */
 function flowing(ctx, v) {
-  if (!drifting() || state.driftColors === 'pens') return null;
-  const at = state.verts.map(p => onScreen(v, [p[0], p[1], 1])), x = at.reduce((s, p) => s + p[0], 0) / at.length, y = at.reduce((s, p) => s + p[1], 0) / at.length;
+  if (!trippy()) return null;
+  const [x, y] = middle(v);
   const R = Math.hypot(Math.max(x, v.w - x), Math.max(y, v.h - y));
   return Array.from({length: state.pens}, (_, i) => {
     const g = ctx.createRadialGradient(x, y, 0, x, y, R);
     for (const [r, c] of rings(state.driftColors, {R, unit: v.s, t: driftT, shift: i / state.pens, bg: state.bgColor})) g.addColorStop(r, c);
     return g;
   });
+}
+/* The rings go on through the controls. These are drawn in white (black on a light background), and a canvas on top, filled
+   with the same gradient, blends with "darken" ("lighten"): white becomes the colour above it, the background stays. */
+let tinted = false;
+function tintPanel() {
+  const cv = $('tint'), on = trippy() && !!screen;
+  if (on !== tinted) { tinted = on; applyTheme(); }
+  cv.hidden = !on;
+  if (!on) return;
+  const panel = document.querySelector('.panel'), w = panel.offsetWidth, h = panel.offsetHeight, box = panel.getBoundingClientRect(), from = $('cvView').getBoundingClientRect();
+  if (cv.width !== w || cv.height !== h) { cv.width = w; cv.height = h; }
+  for (const [k, v] of [['left', panel.offsetLeft], ['top', panel.offsetTop], ['width', w], ['height', h]]) cv.style[k] = v + 'px';
+  cv.style.mixBlendMode = isLight(state.bgColor) ? 'lighten' : 'darken';
+  const [mx, my] = middle(screen), look = {unit: screen.s, t: driftT, bg: state.bgColor}, x = from.left + mx - box.left, y = from.top + my - box.top, R = Math.hypot(Math.max(Math.abs(x), Math.abs(w - x)), Math.max(Math.abs(y), Math.abs(h - y)));
+  const ctx = cv.getContext('2d'), g = ctx.createRadialGradient(x, y, 0, x, y, R);
+  for (const [r, c] of rings(state.driftColors, {R, ...look})) g.addColorStop(r, c);
+  ctx.clearRect(0, 0, w, h); ctx.fillStyle = g; ctx.fillRect(0, 0, w, h);
+  for (const s of panel.querySelectorAll('.cpSw')) { const q = s.getBoundingClientRect(); ctx.clearRect(q.left - box.left, q.top - box.top, q.width, q.height); }   // the swatches show their true colour
+  const eye = $('uiToggle'), e = eye.getBoundingClientRect();              // out on the canvas: one colour is enough
+  inkOn(eye, ringAt(state.driftColors, Math.hypot(e.left + e.width / 2 - from.left - mx, e.top + e.height / 2 - from.top - my), look));
 }
 /* Everything that both modes draw live; v maps model to output units, tol and width are in those units. */
 function drawScene(ctx, v, width, tol) {
@@ -221,11 +243,12 @@ function drawView() {
   ctx.setTransform(d, 0, 0, d, 0, 0); ctx.fillStyle = state.bgColor; ctx.fillRect(0, 0, w, h);
   drawScene(ctx, screen, state.width, .25);
   ctx.lineWidth = 1.5; ctx.fillStyle = state.bgColor;
-  ctx.strokeStyle = state.colors[0];
+  const ink = flowing(ctx, screen)?.[0] || state.colors[0];
+  ctx.strokeStyle = ink;
   if (state.handles) for (const p of state.verts) { const [x, y] = onScreen(screen, [p[0], p[1], 1]); ctx.beginPath(); ctx.arc(x, y, 5, 0, 7); ctx.fill(); ctx.stroke(); }
   if (state.handles && state.cornerView === 'sliders') {   // which slider is which corner
     const at = state.verts.map(p => onScreen(screen, [p[0], p[1], 1])), mx = at.reduce((s, p) => s + p[0], 0) / at.length, my = at.reduce((s, p) => s + p[1], 0) / at.length;
-    ctx.font = '600 13px "JetBrains Mono", monospace'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.lineWidth = 4; ctx.strokeStyle = state.bgColor; ctx.fillStyle = state.colors[0];
+    ctx.font = '600 13px "JetBrains Mono", monospace'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.lineWidth = 4; ctx.strokeStyle = state.bgColor; ctx.fillStyle = ink;
     at.forEach(([x, y], i) => { const l = Math.hypot(x - mx, y - my) || 1, tx = x + (x - mx) / l * 17, ty = y + (y - my) / l * 17; ctx.strokeText(i + 1, tx, ty); ctx.fillText(i + 1, tx, ty); });
   }
   if (state.orbit && !(proj() === 'ortho' && state.start[2] < 0)) { const [x, y] = onScreen(screen, state.start); ctx.strokeStyle = state.orbitColor; ctx.beginPath(); ctx.arc(x, y, 7, 0, 7); ctx.fill(); ctx.stroke(); ctx.beginPath(); ctx.arc(x, y, 1.5, 0, 7); ctx.stroke(); }
@@ -534,9 +557,17 @@ addEventListener('hashchange', () => location.reload());   // another link paste
 function applyTheme() {
   const bg = state.bgColor, fg = state.colors[0], st = document.documentElement.style;
   for (const k of ['--bg', '--panel', '--stage', '--field', '--accent-ink']) st.setProperty(k, bg);
-  for (const k of ['--ink', '--accent', '--warn']) st.setProperty(k, fg);
-  st.setProperty('--muted', mixHex(fg, bg, .62)); st.setProperty('--line', mixHex(fg, bg, .2)); st.setProperty('--warn-bg', mixHex(fg, bg, .12));
+  inkOn(document.documentElement, fg);
+  inkOn(document.querySelector('.panel'), tinted ? isLight(bg) ? '#000000' : '#ffffff' : null);   // see tintPanel()
+  if (!tinted) inkOn($('uiToggle'), null);
   st.setProperty('color-scheme', hexRgb(bg).reduce((a, b) => a + b, 0) < 384 ? 'dark' : 'light');
+}
+
+function inkOn(node, fg) {   // null: back to the colours of the page
+  const bg = state.bgColor, set = (k, v) => fg ? node.style.setProperty(k, v) : node.style.removeProperty(k);
+  for (const k of ['--ink', '--accent', '--warn']) set(k, fg);
+  set('--muted', fg && mixHex(fg, bg, .62)); set('--line', fg && mixHex(fg, bg, .2)); set('--warn-bg', fg && mixHex(fg, bg, .12));
+  if (node.classList.contains('panel')) node.style.color = fg || '';
 }
 
 /* ---------- Modes ---------- */

@@ -4,7 +4,7 @@ A browser tool for exploring the fractal webs (singularities) of outer billiards
 
 **Try it: https://samy-o.github.io/billiard-plotter/**
 
-- **View mode:** pan and zoom into the web, drag the corners of the table or set their distances with a shape or sliders, follow the orbit of a point, or turn on the psychedelic mode, where the corners move slowly, in one of four patterns, and the web follows in flowing colours.
+- **View mode:** pan and zoom into the web, drag the corners of the table or set their distances with a shape or sliders, follow the orbit of a point, or turn on the psychedelic mode, where the corners move slowly, in one of four patterns, and the web and the controls follow in flowing colours.
 - **Plot mode:** frames the same view on an A5, A4 or A3 page and exports it as an SVG in millimetres, one layer per pen, with an optional single-stroke label and a time estimate.
 
 *Share* copies a link that opens the same drawing, with all its settings.

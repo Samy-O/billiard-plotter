@@ -79,7 +79,7 @@ input[type=range]:focus-visible::-moz-range-thumb{outline:2.2px solid var(--ink)
 .cpBtn{display:flex;align-items:center;gap:8.8px;width:100%;box-sizing:border-box;padding:6.6px 8.8px;text-align:left}
 .cpSw{flex:none;width:22px;height:22px;border-radius:4.4px;border:1px solid var(--line);box-sizing:border-box}
 .cpHex{font:500 13.2px var(--mono);color:var(--ink)}
-.cpPop{position:fixed;z-index:50;width:236px;box-sizing:border-box;padding:11px;display:grid;gap:11px;
+.cpPop{position:fixed;inset:auto;margin:0;overflow:visible;color:var(--ink);z-index:50;width:236px;box-sizing:border-box;padding:11px;display:grid;gap:11px;
   background:color-mix(in srgb,var(--bg) 70%,transparent);-webkit-backdrop-filter:blur(14px);backdrop-filter:blur(14px);
   border:1px solid var(--line);border-radius:6.6px;box-shadow:0 10px 30px rgb(0 0 0 / .35)}
 .cpPop[hidden]{display:none}
@@ -211,3 +211,7 @@ button:disabled{opacity:.4;cursor:default}
 .pad:focus-visible{outline:none}
 .pad:focus-visible .knob{stroke-width:3}
 .pad text{fill:var(--ink);font:500 11px var(--mono)}
+
+/* psychedelic mode: the colours of the controls (see tintPanel in js/main.js); above them, below the open colour palette */
+.tint{position:absolute;z-index:2;pointer-events:none;transition:opacity .2s}
+.app.ui-off .tint{opacity:0}
