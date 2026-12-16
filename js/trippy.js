@@ -21,6 +21,12 @@ export function colorAt(key, u, bg) {
 }
 /* The colour at a distance r from the middle; unit: the size of one model unit on the same scale. */
 export const ringAt = (key, r, {unit, t, shift = 0, bg}) => colorAt(key, Math.log(Math.max(r, 1e-9) / unit) / Math.log(GROW) - t / SECONDS + shift, bg);
+/* The same colour, with no channel darker than the background (lighter, on a light one): blended over the controls with
+   "darken" ("lighten"), it then leaves the background exactly as it is. */
+export function clearOf(color, bg) {
+  const b = hexRgb(bg), pick = isLight(bg) ? Math.min : Math.max;
+  return '#' + hexRgb(color).map((c, i) => pick(c, b[i]).toString(16).padStart(2, '0')).join('');
+}
 /* Stops for a radial gradient of radius R around the middle: [[offset, colour], ...]. unit: the size of one model unit
    on the same scale as R; t: seconds; shift: a head start, as a share of the loop, to tell the pens apart. */
 export function rings(key, {R, unit, t, shift = 0, bg}) {

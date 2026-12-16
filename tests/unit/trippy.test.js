@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {PALETTES, colorAt, rings} from '../../js/trippy.js';
+import {PALETTES, colorAt, rings, clearOf, isLight} from '../../js/trippy.js';
 import {hexRgb} from '../../js/color.js';
 
 const gap = (a, b) => Math.max(...hexRgb(a).map((v, i) => Math.abs(v - hexRgb(b)[i])));
@@ -27,4 +27,11 @@ test('rings flow outwards, go with the zoom, and repeat after 12 seconds', () =>
   const step = 400 ** (1 / 96), later = 12 * Math.log(step) / Math.log(4.5);   // the time to go from one stop to the next
   rings('rainbow', {...o, t: 3 + later}).slice(1).forEach(([, c], i) => assert.ok(gap(c, s[i][1]) <= 1));
   assert.ok(gap(at(s, .5), at(rings('rainbow', {...o, shift: .5}), .5)) > 30);
+});
+
+test('the colours over the controls leave every background as it is', () => {
+  for (const key of Object.keys(PALETTES)) for (const bg of ['#12100f', '#000000', '#1b1f3a', '#808080', '#fbf7ef', '#ffffff']) {
+    const blend = isLight(bg) ? Math.max : Math.min, b = hexRgb(bg);
+    for (const [, c] of rings(key, {R: 900, unit: 80, t: 3, bg})) assert.deepEqual(hexRgb(clearOf(c, bg)).map((x, i) => blend(x, b[i])), b, `${key} on ${bg}`);
+  }
 });

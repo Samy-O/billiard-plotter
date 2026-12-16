@@ -7,7 +7,7 @@ import {mulberry32} from './font.js';
 import {PATTERNS, mirrorAxis, sway} from './drift.js';
 import {STEP, METHODS, ranges, scaled, validTable, moveOne, moveAll} from './corners.js';
 import {makeCornerPad} from './corner-pad.js';
-import {PALETTES, isLight, ringAt, rings} from './trippy.js';
+import {PALETTES, clearOf, isLight, ringAt, rings} from './trippy.js';
 import {readLink, writeLink} from './share.js';
 import {buildLabel, labelBand} from './label.js';
 import {buildSvg} from './svg.js';
@@ -203,7 +203,7 @@ function tintPanel() {
   cv.style.mixBlendMode = isLight(state.bgColor) ? 'lighten' : 'darken';
   const [mx, my] = middle(screen), look = {unit: screen.s, t: driftT, bg: state.bgColor}, x = from.left + mx - box.left, y = from.top + my - box.top, R = Math.hypot(Math.max(Math.abs(x), Math.abs(w - x)), Math.max(Math.abs(y), Math.abs(h - y)));
   const ctx = cv.getContext('2d'), g = ctx.createRadialGradient(x, y, 0, x, y, R);
-  for (const [r, c] of rings(state.driftColors, {R, ...look})) g.addColorStop(r, c);
+  for (const [r, c] of rings(state.driftColors, {R, ...look})) g.addColorStop(r, clearOf(c, state.bgColor));
   ctx.clearRect(0, 0, w, h); ctx.fillStyle = g; ctx.fillRect(0, 0, w, h);
   for (const s of panel.querySelectorAll('.cpSw')) { const q = s.getBoundingClientRect(); ctx.clearRect(q.left - box.left, q.top - box.top, q.width, q.height); }   // the swatches show their true colour
   const eye = $('uiToggle'), e = eye.getBoundingClientRect();              // out on the canvas: one colour is enough
